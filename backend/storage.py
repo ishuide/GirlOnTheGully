@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,10 +14,42 @@ import boto3
 from vercel.oidc import decode_oidc_payload
 from vercel.oidc.aio import get_vercel_oidc_token
 
+from config import get_admin_seed_config
 
-MessageRecord = dict[str, str]
-ConversationSummary = dict[str, str]
-ConversationRecord = dict[str, Any]
+UserRecord = dict[str, Any]
+MatchRecord = dict[str, Any]
+BallRecord = dict[str, Any]
+
+
+SEED_MATCHES: list[dict[str, Any]] = [
+    {
+        "id": "demo",
+        "title": "Mumbai Floodlights vs Bengaluru Strikers",
+        "team_a": "MUM",
+        "team_b": "BLR",
+        "venue": "Wankhede Night Arena",
+        "status": "live",
+        "max_overs": 20,
+    },
+    {
+        "id": "ind-aus-t20",
+        "title": "India vs Australia — Night T20",
+        "team_a": "IND",
+        "team_b": "AUS",
+        "venue": "Eden Gardens, Kolkata",
+        "status": "live",
+        "max_overs": 20,
+    },
+    {
+        "id": "csk-mi-night",
+        "title": "Chennai Kings vs Mumbai Titans",
+        "team_a": "CSK",
+        "team_b": "MI",
+        "venue": "MA Chidambaram Stadium",
+        "status": "upcoming",
+        "max_overs": 20,
+    },
+]
 
 
 def _now() -> str:
@@ -39,7 +72,7 @@ def _serialize_timestamp(value: Any) -> str:
 def _store_kind() -> str:
     store = os.environ.get("STORE", "").lower()
 
-    if store in {"aurora", "runtime_cache", "sqlite"}:
+    if store in {"aurora", "sqlite"}:
         return store
 
     if os.environ.get("VERCEL_ENV") in {"production", "preview"}:
@@ -48,11 +81,120 @@ def _store_kind() -> str:
     return "sqlite"
 
 
+def compute_scoreboard(
+    balls: list[BallRecord],
+    innings: int | None = None,
+    target: int | None = None,
+) -> dict[str, Any]:
+    """Deterministically compute scoreboard metrics from stored balls.
+
+    Only legal deliveries (where ``is_legal`` is True, i.e. excluding wides and
+    no-balls) increment the legal ball count and overs display (e.g. ``"1.2"``
+    for 1 completed over and 2 legal deliveries).
+    """
+    if not balls:
+        return {
+            "innings": innings if innings is not None else 1,
+            "runs": 0,
+            "wickets": 0,
+            "legal_balls": 0,
+            "overs": "0.0",
+            "run_rate": 0.0,
+            "target": target,
+        }
+
+    active_innings = innings if innings is not None else int(balls[-1]["innings"])
+    innings_balls = [b for b in balls if int(b["innings"]) == active_innings]
+
+    runs = sum(int(b["runs"]) for b in innings_balls)
+    wickets = sum(1 for b in innings_balls if bool(b["is_wicket"]))
+    legal_balls = sum(
+        1
+        for b in innings_balls
+        if bool(b["is_legal"])
+        and b.get("extra_type") not in {"wide", "no_ball"}
+    )
+
+    completed_overs, balls_in_over = divmod(legal_balls, 6)
+    overs = f"{completed_overs}.{balls_in_over}"
+    run_rate = round(runs / (legal_balls / 6.0), 2) if legal_balls > 0 else 0.0
+
+    computed_target = target
+    if computed_target is None and active_innings % 2 == 0:
+        prev_innings = active_innings - 1
+        prev_balls = [b for b in balls if int(b["innings"]) == prev_innings]
+        if prev_balls:
+            computed_target = sum(int(b["runs"]) for b in prev_balls) + 1
+
+    return {
+        "innings": active_innings,
+        "runs": runs,
+        "wickets": wickets,
+        "legal_balls": legal_balls,
+        "overs": overs,
+        "run_rate": run_rate,
+        "target": computed_target,
+    }
+
+
+def _normalize_ball_row(row: Any) -> BallRecord:
+    record = dict(row)
+    record["seq"] = int(record["seq"])
+    record["innings"] = int(record["innings"])
+    record["over"] = int(record["over"])
+    record["ball_in_over"] = int(record["ball_in_over"])
+    record["runs"] = int(record["runs"])
+    record["runs_off_bat"] = int(record["runs_off_bat"])
+    record["extra_runs"] = int(record["extra_runs"])
+    record["is_legal"] = bool(record["is_legal"])
+    record["is_wicket"] = bool(record["is_wicket"])
+    record["created_at"] = _serialize_timestamp(record["created_at"])
+    return record
+
+
+def _build_match_summary(
+    match_row: dict[str, Any],
+    balls: list[BallRecord],
+) -> MatchRecord:
+    scoreboard = compute_scoreboard(balls)
+    active_innings = scoreboard["innings"]
+    if active_innings % 2 == 1:
+        batting_team = match_row["team_a"]
+        bowling_team = match_row["team_b"]
+    else:
+        batting_team = match_row["team_b"]
+        bowling_team = match_row["team_a"]
+
+    last_seq = int(balls[-1]["seq"]) if balls else 0
+
+    return {
+        "id": match_row["id"],
+        "title": match_row["title"],
+        "team_a": match_row["team_a"],
+        "team_b": match_row["team_b"],
+        "batting_team": batting_team,
+        "bowling_team": bowling_team,
+        "venue": match_row["venue"],
+        "status": match_row["status"],
+        "max_overs": int(match_row["max_overs"]),
+        "last_seq": last_seq,
+        "scoreboard": scoreboard,
+        "created_at": _serialize_timestamp(match_row["created_at"]),
+        "updated_at": _serialize_timestamp(match_row["updated_at"]),
+    }
+
+
+class DuplicateEmailError(Exception):
+    pass
+
+
 class SQLiteStore:
     def __init__(self) -> None:
-        default_path = Path(__file__).resolve().parent / ".data" / "chat-history.sqlite3"
-        self.path = Path(os.environ.get("SQLITE_PATH", default_path))
+        default_path = Path(__file__).resolve().parent / ".data" / "krikbuzz-live.sqlite3"
+        env_path = os.environ.get("SQLITE_PATH", "").strip()
+        self.path = Path(env_path) if env_path else default_path
         self.connection: aiosqlite.Connection | None = None
+        self._write_lock = asyncio.Lock()
 
     async def init(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -60,11 +202,30 @@ class SQLiteStore:
         self.connection.row_factory = aiosqlite.Row
 
         await self.connection.execute("PRAGMA journal_mode=WAL")
+        await self.connection.execute("PRAGMA foreign_keys=ON")
+
         await self.connection.execute(
             """
-            CREATE TABLE IF NOT EXISTS conversations (
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                email TEXT UNIQUE NOT NULL,
+                name TEXT NOT NULL,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'fan',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        await self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS matches (
                 id TEXT PRIMARY KEY,
                 title TEXT NOT NULL,
+                team_a TEXT NOT NULL,
+                team_b TEXT NOT NULL,
+                venue TEXT NOT NULL,
+                status TEXT NOT NULL,
+                max_overs INTEGER NOT NULL DEFAULT 20,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )
@@ -72,22 +233,69 @@ class SQLiteStore:
         )
         await self.connection.execute(
             """
-            CREATE TABLE IF NOT EXISTS messages (
+            CREATE TABLE IF NOT EXISTS balls (
                 id TEXT PRIMARY KEY,
-                conversation_id TEXT NOT NULL,
-                role TEXT NOT NULL,
-                content TEXT NOT NULL,
-                position INTEGER NOT NULL,
+                match_id TEXT NOT NULL,
+                seq INTEGER NOT NULL,
+                innings INTEGER NOT NULL,
+                over INTEGER NOT NULL,
+                ball_in_over INTEGER NOT NULL,
+                runs INTEGER NOT NULL,
+                runs_off_bat INTEGER NOT NULL,
+                extra_runs INTEGER NOT NULL,
+                extra_type TEXT,
+                is_legal INTEGER NOT NULL,
+                is_wicket INTEGER NOT NULL,
+                wicket_type TEXT,
+                batter TEXT NOT NULL,
+                bowler TEXT NOT NULL,
+                commentary TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(match_id, seq)
+            )
+            """
+        )
+        await self.connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_balls_match_seq
+            ON balls (match_id, seq)
+            """
+        )
+        await self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS predictions (
+                id TEXT PRIMARY KEY,
+                match_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                innings INTEGER NOT NULL,
+                over INTEGER NOT NULL,
+                bucket TEXT NOT NULL,
+                actual_runs INTEGER,
+                points INTEGER,
+                scored_at TEXT,
+                created_at TEXT NOT NULL,
+                UNIQUE(match_id, user_id, innings, over)
+            )
+            """
+        )
+        await self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id TEXT PRIMARY KEY,
+                match_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                user_name TEXT NOT NULL,
+                text TEXT NOT NULL,
                 created_at TEXT NOT NULL
             )
             """
         )
         await self.connection.commit()
+        await self._seed_defaults()
 
     def _db(self) -> aiosqlite.Connection:
         if self.connection is None:
             raise RuntimeError("SQLite store has not been initialized")
-
         return self.connection
 
     async def close(self) -> None:
@@ -95,311 +303,256 @@ class SQLiteStore:
             await self.connection.close()
             self.connection = None
 
-    async def list_conversations(self) -> list[ConversationSummary]:
+    async def _seed_defaults(self) -> None:
+        now = _now()
+        db = self._db()
+        for match in SEED_MATCHES:
+            await db.execute(
+                """
+                INSERT OR IGNORE INTO matches (
+                    id, title, team_a, team_b, venue, status, max_overs, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    match["id"],
+                    match["title"],
+                    match["team_a"],
+                    match["team_b"],
+                    match["venue"],
+                    match["status"],
+                    match["max_overs"],
+                    now,
+                    now,
+                ),
+            )
+        await db.commit()
+
+        admin_cfg = get_admin_seed_config()
+        if admin_cfg is not None:
+            from auth import hash_password
+
+            email, password, name = admin_cfg
+            await self.ensure_seeded_admin(email, hash_password(password), name)
+
+    async def create_user(
+        self,
+        email: str,
+        name: str,
+        password_hash: str,
+        role: str = "fan",
+    ) -> UserRecord:
+        user_id = _new_id()
+        now = _now()
+        normalized_email = email.strip().lower()
+        async with self._write_lock:
+            try:
+                await self._db().execute(
+                    """
+                    INSERT INTO users (id, email, name, password_hash, role, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (user_id, normalized_email, name, password_hash, role, now),
+                )
+                await self._db().commit()
+            except sqlite3.IntegrityError as exc:
+                raise DuplicateEmailError("Email already registered") from exc
+
+        return {
+            "id": user_id,
+            "email": normalized_email,
+            "name": name,
+            "password_hash": password_hash,
+            "role": role,
+            "created_at": now,
+        }
+
+    async def ensure_seeded_admin(
+        self,
+        email: str,
+        password_hash: str,
+        name: str,
+    ) -> UserRecord:
+        normalized_email = email.strip().lower()
+        existing = await self.get_user_by_email(normalized_email)
+        if existing is not None:
+            async with self._write_lock:
+                await self._db().execute(
+                    """
+                    UPDATE users
+                    SET role = 'admin', name = ?, password_hash = ?
+                    WHERE id = ?
+                    """,
+                    (name, password_hash, existing["id"]),
+                )
+                await self._db().commit()
+            updated = await self.get_user_by_id(existing["id"])
+            assert updated is not None
+            return updated
+
+        return await self.create_user(
+            email=normalized_email,
+            name=name,
+            password_hash=password_hash,
+            role="admin",
+        )
+
+    async def get_user_by_email(self, email: str) -> UserRecord | None:
         cursor = await self._db().execute(
             """
-            SELECT id, title, created_at, updated_at
-            FROM conversations
-            ORDER BY updated_at DESC
+            SELECT id, email, name, password_hash, role, created_at
+            FROM users
+            WHERE email = ?
+            """,
+            (email.strip().lower(),),
+        )
+        row = await cursor.fetchone()
+        return dict(row) if row is not None else None
+
+    async def get_user_by_id(self, user_id: str) -> UserRecord | None:
+        cursor = await self._db().execute(
+            """
+            SELECT id, email, name, password_hash, role, created_at
+            FROM users
+            WHERE id = ?
+            """,
+            (user_id,),
+        )
+        row = await cursor.fetchone()
+        return dict(row) if row is not None else None
+
+    async def list_matches(self) -> list[MatchRecord]:
+        cursor = await self._db().execute(
+            """
+            SELECT id, title, team_a, team_b, venue, status, max_overs, created_at, updated_at
+            FROM matches
+            ORDER BY CASE WHEN id = 'demo' THEN 0 ELSE 1 END, created_at ASC
             """
         )
         rows = await cursor.fetchall()
+        results: list[MatchRecord] = []
+        for row in rows:
+            match_dict = dict(row)
+            balls = await self.get_balls(match_dict["id"], since=0)
+            results.append(_build_match_summary(match_dict, balls))
+        return results
 
-        return [dict(row) for row in rows]
-
-    async def create_conversation(self, title: str) -> ConversationSummary:
-        conversation_id = _new_id()
-        now = _now()
-        await self._db().execute(
-            """
-            INSERT INTO conversations (id, title, created_at, updated_at)
-            VALUES (?, ?, ?, ?)
-            """,
-            (conversation_id, title, now, now),
-        )
-        await self._db().commit()
-
-        return {
-            "id": conversation_id,
-            "title": title,
-            "created_at": now,
-            "updated_at": now,
-        }
-
-    async def get_conversation(self, conversation_id: str) -> ConversationRecord | None:
+    async def get_match(self, match_id: str) -> MatchRecord | None:
         cursor = await self._db().execute(
             """
-            SELECT id, title, created_at, updated_at
-            FROM conversations
+            SELECT id, title, team_a, team_b, venue, status, max_overs, created_at, updated_at
+            FROM matches
             WHERE id = ?
             """,
-            (conversation_id,),
-        )
-        conversation = await cursor.fetchone()
-
-        if conversation is None:
-            return None
-
-        cursor = await self._db().execute(
-            """
-            SELECT role, content
-            FROM messages
-            WHERE conversation_id = ?
-            ORDER BY position ASC
-            """,
-            (conversation_id,),
-        )
-        messages = await cursor.fetchall()
-        record = dict(conversation)
-        record["messages"] = [dict(message) for message in messages]
-
-        return record
-
-    async def replace_messages(
-        self,
-        conversation_id: str,
-        messages: list[MessageRecord],
-        title: str | None = None,
-    ) -> ConversationSummary:
-        now = _now()
-        db = self._db()
-        await db.execute("BEGIN")
-
-        try:
-            if title is not None:
-                await db.execute(
-                    """
-                    UPDATE conversations
-                    SET title = ?, updated_at = ?
-                    WHERE id = ?
-                    """,
-                    (title, now, conversation_id),
-                )
-            else:
-                await db.execute(
-                    "UPDATE conversations SET updated_at = ? WHERE id = ?",
-                    (now, conversation_id),
-                )
-
-            await db.execute(
-                "DELETE FROM messages WHERE conversation_id = ?",
-                (conversation_id,),
-            )
-
-            for position, message in enumerate(messages):
-                await db.execute(
-                    """
-                    INSERT INTO messages (
-                        id, conversation_id, role, content, position, created_at
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        _new_id(),
-                        conversation_id,
-                        message["role"],
-                        message["content"],
-                        position,
-                        now,
-                    ),
-                )
-
-            await db.commit()
-        except Exception:
-            await db.rollback()
-            raise
-
-        cursor = await db.execute(
-            """
-            SELECT id, title, created_at, updated_at
-            FROM conversations
-            WHERE id = ?
-            """,
-            (conversation_id,),
+            (match_id,),
         )
         row = await cursor.fetchone()
-
         if row is None:
-            raise RuntimeError("Conversation was not found after saving messages")
+            return None
+        balls = await self.get_balls(match_id, since=0)
+        return _build_match_summary(dict(row), balls)
 
-        return dict(row)
-
-    async def delete_conversation(self, conversation_id: str) -> bool:
-        db = self._db()
-        await db.execute("BEGIN")
-
-        try:
-            await db.execute(
-                "DELETE FROM messages WHERE conversation_id = ?",
-                (conversation_id,),
+    async def update_match_status(self, match_id: str, status_value: str) -> None:
+        async with self._write_lock:
+            await self._db().execute(
+                "UPDATE matches SET status = ?, updated_at = ? WHERE id = ?",
+                (status_value, _now(), match_id),
             )
+            await self._db().commit()
+
+    async def get_balls(self, match_id: str, since: int = 0) -> list[BallRecord]:
+        cursor = await self._db().execute(
+            """
+            SELECT id, match_id, seq, innings, over, ball_in_over,
+                   runs, runs_off_bat, extra_runs, extra_type,
+                   is_legal, is_wicket, wicket_type,
+                   batter, bowler, commentary, created_at
+            FROM balls
+            WHERE match_id = ? AND seq > ?
+            ORDER BY seq ASC
+            """,
+            (match_id, since),
+        )
+        rows = await cursor.fetchall()
+        return [_normalize_ball_row(row) for row in rows]
+
+    async def append_ball(
+        self,
+        match_id: str,
+        ball_data: dict[str, Any],
+    ) -> BallRecord:
+        ball_id = _new_id()
+        now = _now()
+        async with self._write_lock:
+            db = self._db()
             cursor = await db.execute(
-                "DELETE FROM conversations WHERE id = ?",
-                (conversation_id,),
+                "SELECT COALESCE(MAX(seq), 0) AS max_seq FROM balls WHERE match_id = ?",
+                (match_id,),
+            )
+            row = await cursor.fetchone()
+            next_seq = int(row["max_seq"]) + 1 if row is not None else 1
+
+            await db.execute(
+                """
+                INSERT INTO balls (
+                    id, match_id, seq, innings, over, ball_in_over,
+                    runs, runs_off_bat, extra_runs, extra_type,
+                    is_legal, is_wicket, wicket_type,
+                    batter, bowler, commentary, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ball_id,
+                    match_id,
+                    next_seq,
+                    int(ball_data["innings"]),
+                    int(ball_data["over"]),
+                    int(ball_data["ball_in_over"]),
+                    int(ball_data["runs"]),
+                    int(ball_data["runs_off_bat"]),
+                    int(ball_data["extra_runs"]),
+                    ball_data.get("extra_type"),
+                    1 if ball_data["is_legal"] else 0,
+                    1 if ball_data["is_wicket"] else 0,
+                    ball_data.get("wicket_type"),
+                    ball_data["batter"],
+                    ball_data["bowler"],
+                    ball_data["commentary"],
+                    now,
+                ),
+            )
+            await db.execute(
+                "UPDATE matches SET status = 'live', updated_at = ? WHERE id = ?",
+                (now, match_id),
             )
             await db.commit()
-        except Exception:
-            await db.rollback()
-            raise
 
-        return cursor.rowcount > 0
-
-
-class RuntimeCacheStore:
-    INDEX_KEY = "conversations:index"
-
-    def __init__(self) -> None:
-        self.cache: Any | None = None
-        self.ttl = int(os.environ.get("CHAT_HISTORY_CACHE_TTL", "604800"))
-        self.namespace = os.environ.get("CHAT_HISTORY_CACHE_NAMESPACE", "chat-history")
-
-    async def init(self) -> None:
-        from vercel.cache import AsyncRuntimeCache
-
-        self.cache = AsyncRuntimeCache(namespace=self.namespace)
-
-    def _cache(self) -> Any:
-        if self.cache is None:
-            raise RuntimeError("Runtime Cache store has not been initialized")
-
-        return self.cache
-
-    def _options(self, *tags: str) -> dict[str, Any]:
         return {
-            "ttl": self.ttl,
-            "tags": ["chat-history", *tags],
-            "name": "chat-history",
-        }
-
-    def _conversation_key(self, conversation_id: str) -> str:
-        return f"conversation:{conversation_id}"
-
-    async def close(self) -> None:
-        self.cache = None
-
-    async def _get_index(self) -> list[ConversationSummary]:
-        index = await self._cache().get(self.INDEX_KEY)
-
-        if not isinstance(index, list):
-            return []
-
-        return [
-            {
-                "id": item["id"],
-                "title": item["title"],
-                "created_at": item["created_at"],
-                "updated_at": item["updated_at"],
-            }
-            for item in index
-            if isinstance(item, dict)
-            and all(
-                key in item
-                for key in ("id", "title", "created_at", "updated_at")
-            )
-        ]
-
-    async def _set_index(self, index: list[ConversationSummary]) -> None:
-        await self._cache().set(
-            self.INDEX_KEY,
-            sorted(index, key=lambda item: item["updated_at"], reverse=True),
-            self._options("conversations"),
-        )
-
-    async def list_conversations(self) -> list[ConversationSummary]:
-        return await self._get_index()
-
-    async def create_conversation(self, title: str) -> ConversationSummary:
-        conversation_id = _new_id()
-        now = _now()
-        conversation = {
-            "id": conversation_id,
-            "title": title,
+            "id": ball_id,
+            "match_id": match_id,
+            "seq": next_seq,
+            "innings": int(ball_data["innings"]),
+            "over": int(ball_data["over"]),
+            "ball_in_over": int(ball_data["ball_in_over"]),
+            "runs": int(ball_data["runs"]),
+            "runs_off_bat": int(ball_data["runs_off_bat"]),
+            "extra_runs": int(ball_data["extra_runs"]),
+            "extra_type": ball_data.get("extra_type"),
+            "is_legal": bool(ball_data["is_legal"]),
+            "is_wicket": bool(ball_data["is_wicket"]),
+            "wicket_type": ball_data.get("wicket_type"),
+            "batter": ball_data["batter"],
+            "bowler": ball_data["bowler"],
+            "commentary": ball_data["commentary"],
             "created_at": now,
-            "updated_at": now,
         }
-        record: ConversationRecord = {**conversation, "messages": []}
-
-        await self._cache().set(
-            self._conversation_key(conversation_id),
-            record,
-            self._options("conversations", f"conversation:{conversation_id}"),
-        )
-
-        index = await self._get_index()
-        await self._set_index([conversation, *index])
-
-        return conversation
-
-    async def get_conversation(self, conversation_id: str) -> ConversationRecord | None:
-        record = await self._cache().get(self._conversation_key(conversation_id))
-
-        if not isinstance(record, dict):
-            return None
-
-        if not all(
-            key in record
-            for key in ("id", "title", "created_at", "updated_at", "messages")
-        ):
-            return None
-
-        return {
-            "id": record["id"],
-            "title": record["title"],
-            "created_at": record["created_at"],
-            "updated_at": record["updated_at"],
-            "messages": record["messages"],
-        }
-
-    async def replace_messages(
-        self,
-        conversation_id: str,
-        messages: list[MessageRecord],
-        title: str | None = None,
-    ) -> ConversationSummary:
-        existing = await self.get_conversation(conversation_id)
-
-        if existing is None:
-            raise RuntimeError("Conversation not found")
-
-        now = _now()
-        conversation = {
-            "id": conversation_id,
-            "title": title or existing["title"],
-            "created_at": existing["created_at"],
-            "updated_at": now,
-        }
-        record: ConversationRecord = {**conversation, "messages": messages}
-
-        await self._cache().set(
-            self._conversation_key(conversation_id),
-            record,
-            self._options("conversations", f"conversation:{conversation_id}"),
-        )
-
-        index = await self._get_index()
-        next_index = [
-            item for item in index if item["id"] != conversation_id
-        ]
-        await self._set_index([conversation, *next_index])
-
-        return conversation
-
-    async def delete_conversation(self, conversation_id: str) -> bool:
-        index = await self._get_index()
-        next_index = [item for item in index if item["id"] != conversation_id]
-        found = len(next_index) != len(index)
-
-        await self._cache().delete(self._conversation_key(conversation_id))
-
-        if found:
-            await self._set_index(next_index)
-
-        return found
 
 
 class AuroraStore:
     def __init__(self) -> None:
         self.pool: asyncpg.Pool | None = None
+        self._write_lock = asyncio.Lock()
 
     async def init(self) -> None:
         self.pool = await asyncpg.create_pool(
@@ -416,9 +569,26 @@ class AuroraStore:
         async with self._pool().acquire() as connection:
             await connection.execute(
                 """
-                CREATE TABLE IF NOT EXISTS conversations (
+                CREATE TABLE IF NOT EXISTS users (
+                    id VARCHAR(64) PRIMARY KEY,
+                    email VARCHAR(255) UNIQUE NOT NULL,
+                    name VARCHAR(128) NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    role VARCHAR(32) NOT NULL DEFAULT 'fan',
+                    created_at TIMESTAMPTZ NOT NULL
+                )
+                """
+            )
+            await connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS matches (
                     id VARCHAR(64) PRIMARY KEY,
                     title TEXT NOT NULL,
+                    team_a VARCHAR(32) NOT NULL,
+                    team_b VARCHAR(32) NOT NULL,
+                    venue TEXT NOT NULL,
+                    status VARCHAR(32) NOT NULL,
+                    max_overs INTEGER NOT NULL DEFAULT 20,
                     created_at TIMESTAMPTZ NOT NULL,
                     updated_at TIMESTAMPTZ NOT NULL
                 )
@@ -426,21 +596,63 @@ class AuroraStore:
             )
             await connection.execute(
                 """
-                CREATE TABLE IF NOT EXISTS messages (
+                CREATE TABLE IF NOT EXISTS balls (
                     id VARCHAR(64) PRIMARY KEY,
-                    conversation_id VARCHAR(64) NOT NULL,
-                    role VARCHAR(32) NOT NULL,
-                    content TEXT NOT NULL,
-                    position INTEGER NOT NULL,
+                    match_id VARCHAR(64) NOT NULL,
+                    seq INTEGER NOT NULL,
+                    innings INTEGER NOT NULL,
+                    over INTEGER NOT NULL,
+                    ball_in_over INTEGER NOT NULL,
+                    runs INTEGER NOT NULL,
+                    runs_off_bat INTEGER NOT NULL,
+                    extra_runs INTEGER NOT NULL,
+                    extra_type VARCHAR(32),
+                    is_legal BOOLEAN NOT NULL,
+                    is_wicket BOOLEAN NOT NULL,
+                    wicket_type VARCHAR(32),
+                    batter VARCHAR(128) NOT NULL,
+                    bowler VARCHAR(128) NOT NULL,
+                    commentary TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL,
+                    UNIQUE(match_id, seq)
+                )
+                """
+            )
+            await connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS predictions (
+                    id VARCHAR(64) PRIMARY KEY,
+                    match_id VARCHAR(64) NOT NULL,
+                    user_id VARCHAR(64) NOT NULL,
+                    innings INTEGER NOT NULL,
+                    over INTEGER NOT NULL,
+                    bucket VARCHAR(16) NOT NULL,
+                    actual_runs INTEGER,
+                    points INTEGER,
+                    scored_at TIMESTAMPTZ,
+                    created_at TIMESTAMPTZ NOT NULL,
+                    UNIQUE(match_id, user_id, innings, over)
+                )
+                """
+            )
+            await connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS chat_messages (
+                    id VARCHAR(64) PRIMARY KEY,
+                    match_id VARCHAR(64) NOT NULL,
+                    user_id VARCHAR(64) NOT NULL,
+                    user_name VARCHAR(128) NOT NULL,
+                    text TEXT NOT NULL,
                     created_at TIMESTAMPTZ NOT NULL
                 )
                 """
             )
 
+        await self._seed_defaults()
+
     def _pool(self) -> asyncpg.Pool:
         if self.pool is None:
             raise RuntimeError("Aurora store has not been initialized")
-
         return self.pool
 
     async def close(self) -> None:
@@ -483,176 +695,287 @@ class AuroraStore:
 
         return await asyncio.to_thread(generate_token)
 
-    async def list_conversations(self) -> list[ConversationSummary]:
+    async def _seed_defaults(self) -> None:
+        now = datetime.now(timezone.utc)
+        async with self._pool().acquire() as connection:
+            for match in SEED_MATCHES:
+                await connection.execute(
+                    """
+                    INSERT INTO matches (
+                        id, title, team_a, team_b, venue, status, max_overs, created_at, updated_at
+                    )
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                    ON CONFLICT (id) DO NOTHING
+                    """,
+                    match["id"],
+                    match["title"],
+                    match["team_a"],
+                    match["team_b"],
+                    match["venue"],
+                    match["status"],
+                    match["max_overs"],
+                    now,
+                    now,
+                )
+
+        admin_cfg = get_admin_seed_config()
+        if admin_cfg is not None:
+            from auth import hash_password
+
+            email, password, name = admin_cfg
+            await self.ensure_seeded_admin(email, hash_password(password), name)
+
+    async def create_user(
+        self,
+        email: str,
+        name: str,
+        password_hash: str,
+        role: str = "fan",
+    ) -> UserRecord:
+        user_id = _new_id()
+        now = datetime.now(timezone.utc)
+        normalized_email = email.strip().lower()
+        async with self._pool().acquire() as connection:
+            try:
+                await connection.execute(
+                    """
+                    INSERT INTO users (id, email, name, password_hash, role, created_at)
+                    VALUES ($1, $2, $3, $4, $5, $6)
+                    """,
+                    user_id,
+                    normalized_email,
+                    name,
+                    password_hash,
+                    role,
+                    now,
+                )
+            except asyncpg.UniqueViolationError as exc:
+                raise DuplicateEmailError("Email already registered") from exc
+
+        return {
+            "id": user_id,
+            "email": normalized_email,
+            "name": name,
+            "password_hash": password_hash,
+            "role": role,
+            "created_at": _serialize_timestamp(now),
+        }
+
+    async def ensure_seeded_admin(
+        self,
+        email: str,
+        password_hash: str,
+        name: str,
+    ) -> UserRecord:
+        normalized_email = email.strip().lower()
+        existing = await self.get_user_by_email(normalized_email)
+        if existing is not None:
+            async with self._pool().acquire() as connection:
+                await connection.execute(
+                    """
+                    UPDATE users
+                    SET role = 'admin', name = $1, password_hash = $2
+                    WHERE id = $3
+                    """,
+                    name,
+                    password_hash,
+                    existing["id"],
+                )
+            updated = await self.get_user_by_id(existing["id"])
+            assert updated is not None
+            return updated
+
+        return await self.create_user(
+            email=normalized_email,
+            name=name,
+            password_hash=password_hash,
+            role="admin",
+        )
+
+    async def get_user_by_email(self, email: str) -> UserRecord | None:
+        async with self._pool().acquire() as connection:
+            row = await connection.fetchrow(
+                """
+                SELECT id, email, name, password_hash, role, created_at
+                FROM users
+                WHERE email = $1
+                """,
+                email.strip().lower(),
+            )
+        if row is None:
+            return None
+        record = dict(row)
+        record["created_at"] = _serialize_timestamp(record["created_at"])
+        return record
+
+    async def get_user_by_id(self, user_id: str) -> UserRecord | None:
+        async with self._pool().acquire() as connection:
+            row = await connection.fetchrow(
+                """
+                SELECT id, email, name, password_hash, role, created_at
+                FROM users
+                WHERE id = $1
+                """,
+                user_id,
+            )
+        if row is None:
+            return None
+        record = dict(row)
+        record["created_at"] = _serialize_timestamp(record["created_at"])
+        return record
+
+    async def list_matches(self) -> list[MatchRecord]:
         async with self._pool().acquire() as connection:
             rows = await connection.fetch(
                 """
-                SELECT id, title, created_at, updated_at
-                FROM conversations
-                ORDER BY updated_at DESC
+                SELECT id, title, team_a, team_b, venue, status, max_overs, created_at, updated_at
+                FROM matches
+                ORDER BY CASE WHEN id = 'demo' THEN 0 ELSE 1 END, created_at ASC
                 """
             )
+        results: list[MatchRecord] = []
+        for row in rows:
+            match_dict = dict(row)
+            balls = await self.get_balls(match_dict["id"], since=0)
+            results.append(_build_match_summary(match_dict, balls))
+        return results
 
-        return [self._summary(row) for row in rows]
-
-    async def create_conversation(self, title: str) -> ConversationSummary:
-        conversation_id = _new_id()
-        now = datetime.now(timezone.utc)
-
+    async def get_match(self, match_id: str) -> MatchRecord | None:
         async with self._pool().acquire() as connection:
             row = await connection.fetchrow(
                 """
-                INSERT INTO conversations (id, title, created_at, updated_at)
-                VALUES ($1, $2, $3, $4)
-                RETURNING id, title, created_at, updated_at
-                """,
-                conversation_id,
-                title,
-                now,
-                now,
-            )
-
-        if row is None:
-            raise RuntimeError("Aurora did not return the created conversation")
-
-        return self._summary(row)
-
-    async def get_conversation(self, conversation_id: str) -> ConversationRecord | None:
-        async with self._pool().acquire() as connection:
-            conversation = await connection.fetchrow(
-                """
-                SELECT id, title, created_at, updated_at
-                FROM conversations
+                SELECT id, title, team_a, team_b, venue, status, max_overs, created_at, updated_at
+                FROM matches
                 WHERE id = $1
                 """,
-                conversation_id,
+                match_id,
+            )
+        if row is None:
+            return None
+        balls = await self.get_balls(match_id, since=0)
+        return _build_match_summary(dict(row), balls)
+
+    async def update_match_status(self, match_id: str, status_value: str) -> None:
+        async with self._pool().acquire() as connection:
+            await connection.execute(
+                "UPDATE matches SET status = $1, updated_at = $2 WHERE id = $3",
+                status_value,
+                datetime.now(timezone.utc),
+                match_id,
             )
 
-            if conversation is None:
-                return None
-
-            messages = await connection.fetch(
+    async def get_balls(self, match_id: str, since: int = 0) -> list[BallRecord]:
+        async with self._pool().acquire() as connection:
+            rows = await connection.fetch(
                 """
-                SELECT role, content
-                FROM messages
-                WHERE conversation_id = $1
-                ORDER BY position ASC
+                SELECT id, match_id, seq, innings, over, ball_in_over,
+                       runs, runs_off_bat, extra_runs, extra_type,
+                       is_legal, is_wicket, wicket_type,
+                       batter, bowler, commentary, created_at
+                FROM balls
+                WHERE match_id = $1 AND seq > $2
+                ORDER BY seq ASC
                 """,
-                conversation_id,
+                match_id,
+                since,
             )
+        return [_normalize_ball_row(row) for row in rows]
 
-        record: ConversationRecord = dict(self._summary(conversation))
-        record["messages"] = [
-            {"role": message["role"], "content": message["content"]}
-            for message in messages
-        ]
-
-        return record
-
-    async def replace_messages(
+    async def append_ball(
         self,
-        conversation_id: str,
-        messages: list[MessageRecord],
-        title: str | None = None,
-    ) -> ConversationSummary:
+        match_id: str,
+        ball_data: dict[str, Any],
+    ) -> BallRecord:
+        ball_id = _new_id()
         now = datetime.now(timezone.utc)
-
-        async with self._pool().acquire() as connection:
-            async with connection.transaction():
-                if title is not None:
+        async with self._write_lock:
+            async with self._pool().acquire() as connection:
+                async with connection.transaction():
+                    max_seq = await connection.fetchval(
+                        "SELECT COALESCE(MAX(seq), 0) FROM balls WHERE match_id = $1",
+                        match_id,
+                    )
+                    next_seq = int(max_seq or 0) + 1
                     await connection.execute(
                         """
-                        UPDATE conversations
-                        SET title = $1, updated_at = $2
-                        WHERE id = $3
-                        """,
-                        title,
-                        now,
-                        conversation_id,
-                    )
-                else:
-                    await connection.execute(
-                        "UPDATE conversations SET updated_at = $1 WHERE id = $2",
-                        now,
-                        conversation_id,
-                    )
-
-                await connection.execute(
-                    "DELETE FROM messages WHERE conversation_id = $1",
-                    conversation_id,
-                )
-
-                for position, message in enumerate(messages):
-                    await connection.execute(
-                        """
-                        INSERT INTO messages (
-                            id, conversation_id, role, content, position, created_at
+                        INSERT INTO balls (
+                            id, match_id, seq, innings, over, ball_in_over,
+                            runs, runs_off_bat, extra_runs, extra_type,
+                            is_legal, is_wicket, wicket_type,
+                            batter, bowler, commentary, created_at
                         )
-                        VALUES ($1, $2, $3, $4, $5, $6)
+                        VALUES (
+                            $1, $2, $3, $4, $5, $6,
+                            $7, $8, $9, $10,
+                            $11, $12, $13,
+                            $14, $15, $16, $17
+                        )
                         """,
-                        _new_id(),
-                        conversation_id,
-                        message["role"],
-                        message["content"],
-                        position,
+                        ball_id,
+                        match_id,
+                        next_seq,
+                        int(ball_data["innings"]),
+                        int(ball_data["over"]),
+                        int(ball_data["ball_in_over"]),
+                        int(ball_data["runs"]),
+                        int(ball_data["runs_off_bat"]),
+                        int(ball_data["extra_runs"]),
+                        ball_data.get("extra_type"),
+                        bool(ball_data["is_legal"]),
+                        bool(ball_data["is_wicket"]),
+                        ball_data.get("wicket_type"),
+                        ball_data["batter"],
+                        ball_data["bowler"],
+                        ball_data["commentary"],
                         now,
                     )
+                    await connection.execute(
+                        "UPDATE matches SET status = 'live', updated_at = $1 WHERE id = $2",
+                        now,
+                        match_id,
+                    )
 
-            row = await connection.fetchrow(
-                """
-                SELECT id, title, created_at, updated_at
-                FROM conversations
-                WHERE id = $1
-                """,
-                conversation_id,
-            )
-
-        if row is None:
-            raise RuntimeError("Conversation was not found after saving messages")
-
-        return self._summary(row)
-
-    async def delete_conversation(self, conversation_id: str) -> bool:
-        async with self._pool().acquire() as connection:
-            async with connection.transaction():
-                await connection.execute(
-                    "DELETE FROM messages WHERE conversation_id = $1",
-                    conversation_id,
-                )
-                result = await connection.execute(
-                    "DELETE FROM conversations WHERE id = $1",
-                    conversation_id,
-                )
-
-        return result.endswith(" 1")
-
-    def _summary(self, row: asyncpg.Record) -> ConversationSummary:
         return {
-            "id": row["id"],
-            "title": row["title"],
-            "created_at": _serialize_timestamp(row["created_at"]),
-            "updated_at": _serialize_timestamp(row["updated_at"]),
+            "id": ball_id,
+            "match_id": match_id,
+            "seq": next_seq,
+            "innings": int(ball_data["innings"]),
+            "over": int(ball_data["over"]),
+            "ball_in_over": int(ball_data["ball_in_over"]),
+            "runs": int(ball_data["runs"]),
+            "runs_off_bat": int(ball_data["runs_off_bat"]),
+            "extra_runs": int(ball_data["extra_runs"]),
+            "extra_type": ball_data.get("extra_type"),
+            "is_legal": bool(ball_data["is_legal"]),
+            "is_wicket": bool(ball_data["is_wicket"]),
+            "wicket_type": ball_data.get("wicket_type"),
+            "batter": ball_data["batter"],
+            "bowler": ball_data["bowler"],
+            "commentary": ball_data["commentary"],
+            "created_at": _serialize_timestamp(now),
         }
 
 
-Store = SQLiteStore | RuntimeCacheStore | AuroraStore
+Store = SQLiteStore | AuroraStore
 _store: Store | None = None
+_store_lock = asyncio.Lock()
 
 
 async def get_store() -> Store:
     global _store
 
-    if _store is None:
-        store_kind = _store_kind()
+    if _store is not None:
+        return _store
 
-        if store_kind == "aurora":
-            _store = AuroraStore()
-        elif store_kind == "runtime_cache":
-            _store = RuntimeCacheStore()
-        else:
-            _store = SQLiteStore()
-
-        await _store.init()
+    async with _store_lock:
+        if _store is None:
+            store_kind = _store_kind()
+            if store_kind == "aurora":
+                candidate: Store = AuroraStore()
+            else:
+                candidate = SQLiteStore()
+            await candidate.init()
+            _store = candidate
 
     return _store
 
@@ -660,6 +983,7 @@ async def get_store() -> Store:
 async def close_store() -> None:
     global _store
 
-    if _store is not None:
-        await _store.close()
-        _store = None
+    async with _store_lock:
+        if _store is not None:
+            await _store.close()
+            _store = None
