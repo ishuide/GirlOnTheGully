@@ -19,15 +19,34 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 from vercel.oidc.aio import get_vercel_oidc_token
 
-from auth import create_access_token, hash_password, require_admin, verify_password
+from ai_commentary import drain_background_tasks
+from auth import (
+    create_access_token,
+    get_current_user,
+    hash_password,
+    require_admin,
+    verify_password,
+)
 from config import is_demo_loop_disabled
+from match_analytics import answer_match_question
+from moderation import get_chat_rate_limiter, moderate_chat_message
+from predictions import is_over_locked
 from schemas import (
+    AskRequest,
+    AskResponse,
     AuthResponse,
     BallEvent,
     BallsResponse,
+    ChatHistoryResponse,
+    ChatMessageOut,
+    ChatPostRequest,
     HealthResponse,
+    LeaderboardEntry,
+    LeaderboardResponse,
     LoginRequest,
     MatchSummary,
+    PredictionRequest,
+    PredictionResponse,
     Scoreboard,
     SignupRequest,
     SimulateRequest,
@@ -35,7 +54,12 @@ from schemas import (
     UserPublic,
 )
 from simulator import run_demo_simulator_loop, simulate_deliveries
-from storage import DuplicateEmailError, close_store, get_store
+from storage import (
+    DuplicateEmailError,
+    DuplicatePredictionError,
+    close_store,
+    get_store,
+)
 from ws_hub import format_ball_ws_message, get_ws_hub, start_ws_hub, stop_ws_hub
 
 
@@ -62,6 +86,7 @@ async def lifespan(_: FastAPI):
                 await demo_task
             except asyncio.CancelledError:
                 pass
+        await drain_background_tasks()
         await stop_ws_hub()
         await close_store()
 
@@ -208,6 +233,152 @@ async def simulate_match(
     )
 
 
+@api_router.post(
+    "/matches/{match_id}/predictions",
+    response_model=PredictionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_match_prediction(
+    match_id: str,
+    request: PredictionRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> PredictionResponse:
+    store = await get_store()
+    match = await store.get_match(match_id)
+    if match is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Match '{match_id}' not found",
+        )
+    if request.over > int(match["max_overs"]):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Over must be between 1 and {match['max_overs']}",
+        )
+
+    balls = await store.get_balls(match_id, since=0)
+    if is_over_locked(balls, request.innings, request.over):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Predictions for innings {request.innings}, over {request.over} are locked",
+        )
+
+    try:
+        prediction = await store.create_prediction(
+            match_id=match_id,
+            user_id=current_user["id"],
+            innings=request.innings,
+            over=request.over,
+            bucket=request.bucket,
+        )
+    except DuplicatePredictionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You have already submitted a prediction for this over",
+        ) from exc
+
+    return PredictionResponse(**prediction)
+
+
+@api_router.get(
+    "/matches/{match_id}/leaderboard",
+    response_model=LeaderboardResponse,
+)
+async def get_match_leaderboard(match_id: str) -> LeaderboardResponse:
+    store = await get_store()
+    match = await store.get_match(match_id)
+    if match is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Match '{match_id}' not found",
+        )
+    rows = await store.get_leaderboard(match_id)
+    return LeaderboardResponse(
+        match_id=match_id,
+        leaderboard=[LeaderboardEntry(**row) for row in rows],
+    )
+
+
+@api_router.get("/matches/{match_id}/chat", response_model=ChatHistoryResponse)
+async def get_match_chat(
+    match_id: str,
+    limit: int = Query(default=50, ge=1, le=200),
+) -> ChatHistoryResponse:
+    store = await get_store()
+    match = await store.get_match(match_id)
+    if match is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Match '{match_id}' not found",
+        )
+    messages = await store.list_chat_messages(match_id, limit=limit)
+    return ChatHistoryResponse(
+        messages=[ChatMessageOut(**msg) for msg in messages],
+    )
+
+
+@api_router.post(
+    "/matches/{match_id}/chat",
+    response_model=ChatMessageOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def post_match_chat(
+    match_id: str,
+    request: ChatPostRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> ChatMessageOut:
+    store = await get_store()
+    match = await store.get_match(match_id)
+    if match is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Match '{match_id}' not found",
+        )
+
+    limiter = get_chat_rate_limiter()
+    allowed, retry_after = await limiter.check_rate_limit(current_user["id"])
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Rate limit exceeded (max 5 messages per 10 seconds)",
+            headers={"Retry-After": str(max(1, int(retry_after) + 1))},
+        )
+
+    is_clean, reason = await moderate_chat_message(request.text)
+    if not is_clean:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Message rejected by moderation: {reason}",
+        )
+
+    stored_msg = await store.create_chat_message(
+        match_id=match_id,
+        user_id=current_user["id"],
+        user_name=current_user["name"],
+        text=request.text,
+    )
+    hub = get_ws_hub()
+    await hub.publish_event(match_id, {"type": "chat", **stored_msg})
+    return ChatMessageOut(**stored_msg)
+
+
+@api_router.post("/matches/{match_id}/ask", response_model=AskResponse)
+async def ask_the_match(
+    match_id: str,
+    request: AskRequest,
+) -> AskResponse:
+    store = await get_store()
+    match = await store.get_match(match_id)
+    if match is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Match '{match_id}' not found",
+        )
+    balls = await store.get_balls(match_id, since=0)
+    answer = await answer_match_question(request.question, match, balls)
+    return AskResponse(answer=answer)
+
+
 # Canonical `/api/*` mount for direct Uvicorn, reverse proxy, and test clients.
 app.include_router(api_router, prefix="/api")
 # Prefix-stripped alias for Vercel Services where `/api/*` is rewritten to `/*`.
@@ -266,7 +437,10 @@ async def _handle_match_websocket(
         async def sender_loop() -> None:
             while True:
                 msg = await queue.get()
-                await send_if_newer(msg)
+                if msg.get("type") == "ball":
+                    await send_if_newer(msg)
+                else:
+                    await websocket.send_json(msg)
 
         async def receiver_loop() -> None:
             while True:

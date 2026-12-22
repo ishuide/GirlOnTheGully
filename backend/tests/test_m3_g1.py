@@ -104,6 +104,15 @@ async def _recv_json(ws: Any, timeout: float = 3.0) -> dict[str, Any]:
     return json.loads(raw)
 
 
+async def _recv_ball(ws: Any, timeout: float = 3.0) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = max(0.05, deadline - time.monotonic())
+        msg = await _recv_json(ws, timeout=remaining)
+        if msg.get("type") == "ball":
+            return msg
+
+
 @pytest.mark.asyncio
 async def test_ws_receives_ball_events_with_increasing_seq(
     live_server: dict[str, Any],
@@ -122,8 +131,8 @@ async def test_ws_receives_ball_events_with_increasing_seq(
         )
         assert sim_res.status_code == 200
 
-        msgs = [await _recv_json(ws) for _ in range(4)]
-        api_msgs = [await _recv_json(api_ws) for _ in range(4)]
+        msgs = [await _recv_ball(ws) for _ in range(4)]
+        api_msgs = [await _recv_ball(api_ws) for _ in range(4)]
         elapsed = time.perf_counter() - t0
 
         assert elapsed < 1.0
@@ -150,7 +159,7 @@ async def test_ws_race_free_reconnect_replay_no_duplicates_or_gaps(
     assert sim1.status_code == 200
 
     async with websockets.connect(f"{ws_base}/ws?matchId=demo&since=-1") as ws_neg:
-        initial = [await _recv_json(ws_neg) for _ in range(3)]
+        initial = [await _recv_ball(ws_neg) for _ in range(3)]
         assert [m["seq"] for m in initial] == [1, 2, 3]
         assert all(m["type"] == "ball" for m in initial)
 
@@ -169,13 +178,22 @@ async def test_ws_race_free_reconnect_replay_no_duplicates_or_gaps(
         collected: list[dict[str, Any]] = []
         async with websockets.connect(f"{ws_base}/ws?matchId=demo&since=3") as ws:
             while len(collected) < 9:
-                collected.append(await _recv_json(ws, timeout=3.0))
-            # Verify no trailing duplicate messages arrive immediately after.
-            try:
-                extra = await asyncio.wait_for(ws.recv(), timeout=0.15)
-                raise AssertionError(f"Unexpected duplicate/extra WS message: {extra}")
-            except asyncio.TimeoutError:
-                pass
+                collected.append(await _recv_ball(ws, timeout=3.0))
+            # Verify no trailing duplicate ball messages arrive immediately after.
+            deadline = time.monotonic() + 0.15
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                try:
+                    raw = await asyncio.wait_for(ws.recv(), timeout=remaining)
+                    msg = json.loads(raw)
+                    if msg.get("type") == "ball":
+                        raise AssertionError(
+                            f"Unexpected duplicate/extra WS ball message: {msg}"
+                        )
+                except asyncio.TimeoutError:
+                    break
         return collected
 
     collect_task = asyncio.create_task(reconnect_and_collect())
@@ -312,8 +330,16 @@ async def test_multi_instance_redis_pubsub_fanout(
         await simulate_deliveries(store, "demo", count=3, hub=hub_a)
         await simulate_deliveries(store, "demo", count=2, hub=hub_b)
 
-        msgs_a = [await asyncio.wait_for(q_a.get(), timeout=1.0) for _ in range(5)]
-        msgs_b = [await asyncio.wait_for(q_b.get(), timeout=1.0) for _ in range(5)]
+        async def drain_balls(q: asyncio.Queue[dict[str, Any]], expected: int) -> list[dict[str, Any]]:
+            balls_out: list[dict[str, Any]] = []
+            while len(balls_out) < expected:
+                item = await asyncio.wait_for(q.get(), timeout=1.0)
+                if item.get("type") == "ball":
+                    balls_out.append(item)
+            return balls_out
+
+        msgs_a = await drain_balls(q_a, 5)
+        msgs_b = await drain_balls(q_b, 5)
         elapsed = time.perf_counter() - t0
 
         assert elapsed < 1.0
@@ -352,7 +378,7 @@ async def test_50_concurrent_clients_sub_second_fanout(
         assert sim_res.status_code == 200
 
         round1_msgs = await asyncio.gather(
-            *[_recv_json(ws, timeout=2.0) for ws in connections]
+            *[_recv_ball(ws, timeout=2.0) for ws in connections]
         )
         elapsed1 = time.perf_counter() - t0
 
@@ -362,7 +388,7 @@ async def test_50_concurrent_clients_sub_second_fanout(
 
         # Round 2: Two rapid deliveries received in order by all 50 clients in < 1s.
         async def recv_pair(ws: Any) -> list[dict[str, Any]]:
-            return [await _recv_json(ws, timeout=2.0), await _recv_json(ws, timeout=2.0)]
+            return [await _recv_ball(ws, timeout=2.0), await _recv_ball(ws, timeout=2.0)]
 
         t1 = time.perf_counter()
         sim_res2 = await client.post(

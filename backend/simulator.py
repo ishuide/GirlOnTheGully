@@ -5,7 +5,10 @@ import logging
 import random
 from typing import Any
 
+from ai_commentary import schedule_commentary_update
 from config import get_demo_sim_interval
+from match_analytics import generate_innings_summary
+from predictions import bucket_for_runs
 from storage import BallRecord, Store, compute_scoreboard, get_store
 from ws_hub import WebSocketHub, get_ws_hub
 
@@ -248,6 +251,62 @@ async def simulate_deliveries(
         emitted.append(stored_ball)
         active_hub = hub if hub is not None else get_ws_hub()
         await active_hub.publish_ball(match_id, stored_ball)
+
+        # M6a: Non-blocking background commentary enrichment linked by seq.
+        schedule_commentary_update(store, active_hub, match, stored_ball)
+
+        # Check over completion (6 legal balls) and innings completion.
+        updated_sb = compute_scoreboard(balls, innings=innings)
+        over_balls = [
+            b
+            for b in balls
+            if int(b["innings"]) == innings and int(b["over"]) == over
+        ]
+        over_legal_balls = sum(
+            1
+            for b in over_balls
+            if bool(b["is_legal"]) and b.get("extra_type") not in {"wide", "no_ball"}
+        )
+        innings_just_ended = (
+            int(updated_sb["wickets"]) >= 10
+            or int(updated_sb["legal_balls"]) >= max_legal_balls
+            or (
+                updated_sb["target"] is not None
+                and int(updated_sb["runs"]) >= int(updated_sb["target"])
+            )
+        )
+        over_just_completed = (
+            bool(stored_ball["is_legal"]) and over_legal_balls == 6
+        ) or innings_just_ended
+
+        # M4: Auto-score predictions when the over completes and broadcast update.
+        if over_just_completed:
+            actual_runs = sum(int(b["runs"]) for b in over_balls)
+            scored = await store.score_predictions_for_over(
+                match_id,
+                innings,
+                over,
+                actual_runs,
+            )
+            leaderboard = await store.get_leaderboard(match_id)
+            await active_hub.publish_event(
+                match_id,
+                {
+                    "type": "leaderboard_update",
+                    "match_id": match_id,
+                    "innings": innings,
+                    "over": over,
+                    "actual_runs": actual_runs,
+                    "actual_bucket": bucket_for_runs(actual_runs),
+                    "scored_count": len(scored),
+                    "leaderboard": leaderboard,
+                },
+            )
+
+        # G2: Emit grounded innings summary (3 highlights) when an innings ends.
+        if innings_just_ended:
+            summary_event = await generate_innings_summary(match, balls, innings)
+            await active_hub.publish_event(match_id, summary_event)
 
     final_scoreboard = compute_scoreboard(balls)
     return emitted, final_scoreboard

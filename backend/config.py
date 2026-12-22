@@ -59,3 +59,48 @@ def get_redis_url() -> str | None:
 
 def get_redis_channel_prefix() -> str:
     return os.environ.get("REDIS_CHANNEL_PREFIX", "krikbuzz:match").strip() or "krikbuzz:match"
+
+
+def get_chat_rate_limit() -> tuple[int, int]:
+    raw_max = os.environ.get("CHAT_RATE_LIMIT_MAX", "5").strip()
+    raw_window = os.environ.get("CHAT_RATE_LIMIT_WINDOW_SEC", "10").strip()
+    try:
+        max_messages = max(1, int(raw_max))
+    except ValueError:
+        max_messages = 5
+    try:
+        window_seconds = max(1, int(raw_window))
+    except ValueError:
+        window_seconds = 10
+    return max_messages, window_seconds
+
+
+def get_groq_api_key() -> str | None:
+    return os.environ.get("GROQ_API_KEY", "").strip() or None
+
+
+def get_groq_model() -> str:
+    return os.environ.get("GROQ_MODEL", "llama-3.1-8b-instant").strip() or "llama-3.1-8b-instant"
+
+
+def get_gemini_api_key() -> str | None:
+    return (
+        os.environ.get("GEMINI_API_KEY", "").strip()
+        or os.environ.get("GOOGLE_API_KEY", "").strip()
+        or None
+    )
+
+
+def get_gemini_model() -> str:
+    return os.environ.get("GEMINI_MODEL", "gemini-2.0-flash").strip() or "gemini-2.0-flash"
+
+
+def get_ai_gateway_api_key() -> str | None:
+    return os.environ.get("AI_GATEWAY_API_KEY", "").strip() or None
+
+
+def get_llm_model() -> str:
+    return (
+        os.environ.get("AI_SDK_DEFAULT_MODEL", "gateway:anthropic/claude-haiku-4.5").strip()
+        or "gateway:anthropic/claude-haiku-4.5"
+    )

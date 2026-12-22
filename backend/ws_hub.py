@@ -239,6 +239,11 @@ class WebSocketHub:
         payload = format_ball_ws_message(ball)
         await self.broadcaster.publish(match_id, payload)
 
+    async def publish_event(self, match_id: str, event: dict[str, Any]) -> None:
+        if not self._started:
+            await self.start()
+        await self.broadcaster.publish(match_id, event)
+
 
 _ws_hub: WebSocketHub | None = None
 

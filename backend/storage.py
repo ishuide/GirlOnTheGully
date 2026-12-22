@@ -188,6 +188,10 @@ class DuplicateEmailError(Exception):
     pass
 
 
+class DuplicatePredictionError(Exception):
+    pass
+
+
 class SQLiteStore:
     def __init__(self) -> None:
         default_path = Path(__file__).resolve().parent / ".data" / "krikbuzz-live.sqlite3"
@@ -547,6 +551,187 @@ class SQLiteStore:
             "commentary": ball_data["commentary"],
             "created_at": now,
         }
+
+    async def update_ball_commentary(
+        self,
+        match_id: str,
+        seq: int,
+        commentary: str,
+    ) -> None:
+        async with self._write_lock:
+            await self._db().execute(
+                "UPDATE balls SET commentary = ? WHERE match_id = ? AND seq = ?",
+                (commentary, match_id, seq),
+            )
+            await self._db().commit()
+
+    async def create_prediction(
+        self,
+        match_id: str,
+        user_id: str,
+        innings: int,
+        over: int,
+        bucket: str,
+    ) -> dict[str, Any]:
+        prediction_id = _new_id()
+        now = _now()
+        async with self._write_lock:
+            try:
+                await self._db().execute(
+                    """
+                    INSERT INTO predictions (
+                        id, match_id, user_id, innings, over, bucket,
+                        actual_runs, points, scored_at, created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)
+                    """,
+                    (prediction_id, match_id, user_id, innings, over, bucket, now),
+                )
+                await self._db().commit()
+            except sqlite3.IntegrityError as exc:
+                raise DuplicatePredictionError(
+                    "You have already predicted this over"
+                ) from exc
+
+        return {
+            "id": prediction_id,
+            "match_id": match_id,
+            "user_id": user_id,
+            "innings": innings,
+            "over": over,
+            "bucket": bucket,
+            "actual_runs": None,
+            "points": None,
+            "scored_at": None,
+            "created_at": now,
+        }
+
+    async def score_predictions_for_over(
+        self,
+        match_id: str,
+        innings: int,
+        over: int,
+        actual_runs: int,
+    ) -> list[dict[str, Any]]:
+        from predictions import bucket_for_runs, score_prediction_bucket
+
+        actual_bucket = bucket_for_runs(actual_runs)
+        now = _now()
+        scored: list[dict[str, Any]] = []
+
+        async with self._write_lock:
+            db = self._db()
+            cursor = await db.execute(
+                """
+                SELECT id, match_id, user_id, innings, over, bucket, created_at
+                FROM predictions
+                WHERE match_id = ? AND innings = ? AND over = ? AND scored_at IS NULL
+                """,
+                (match_id, innings, over),
+            )
+            rows = await cursor.fetchall()
+            for row in rows:
+                pred = dict(row)
+                points = score_prediction_bucket(pred["bucket"], actual_bucket)
+                await db.execute(
+                    """
+                    UPDATE predictions
+                    SET actual_runs = ?, points = ?, scored_at = ?
+                    WHERE id = ?
+                    """,
+                    (actual_runs, points, now, pred["id"]),
+                )
+                pred["actual_runs"] = actual_runs
+                pred["points"] = points
+                pred["scored_at"] = now
+                scored.append(pred)
+            if rows:
+                await db.commit()
+
+        return scored
+
+    async def get_leaderboard(self, match_id: str) -> list[dict[str, Any]]:
+        cursor = await self._db().execute(
+            """
+            SELECT
+                p.user_id,
+                u.name,
+                COALESCE(SUM(p.points), 0) AS total_points,
+                COALESCE(SUM(CASE WHEN p.points = 10 THEN 1 ELSE 0 END), 0) AS exact_hits,
+                COALESCE(SUM(CASE WHEN p.points = 3 THEN 1 ELSE 0 END), 0) AS adjacent_hits,
+                COUNT(p.id) AS predictions_count,
+                COUNT(p.scored_at) AS scored_count
+            FROM predictions p
+            JOIN users u ON u.id = p.user_id
+            WHERE p.match_id = ?
+            GROUP BY p.user_id, u.name
+            ORDER BY total_points DESC, exact_hits DESC, adjacent_hits DESC, u.name ASC
+            """,
+            (match_id,),
+        )
+        rows = await cursor.fetchall()
+        results: list[dict[str, Any]] = []
+        for rank, row in enumerate(rows, start=1):
+            results.append(
+                {
+                    "rank": rank,
+                    "user_id": row["user_id"],
+                    "name": row["name"],
+                    "total_points": int(row["total_points"]),
+                    "exact_hits": int(row["exact_hits"]),
+                    "adjacent_hits": int(row["adjacent_hits"]),
+                    "predictions_count": int(row["predictions_count"]),
+                    "scored_count": int(row["scored_count"]),
+                }
+            )
+        return results
+
+    async def create_chat_message(
+        self,
+        match_id: str,
+        user_id: str,
+        user_name: str,
+        text: str,
+    ) -> dict[str, Any]:
+        msg_id = _new_id()
+        now = _now()
+        async with self._write_lock:
+            await self._db().execute(
+                """
+                INSERT INTO chat_messages (id, match_id, user_id, user_name, text, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (msg_id, match_id, user_id, user_name, text, now),
+            )
+            await self._db().commit()
+        return {
+            "id": msg_id,
+            "match_id": match_id,
+            "user_id": user_id,
+            "user_name": user_name,
+            "text": text,
+            "created_at": now,
+        }
+
+    async def list_chat_messages(
+        self,
+        match_id: str,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        cursor = await self._db().execute(
+            """
+            SELECT id, match_id, user_id, user_name, text, created_at
+            FROM chat_messages
+            WHERE match_id = ?
+            ORDER BY created_at DESC, rowid DESC
+            LIMIT ?
+            """,
+            (match_id, limit),
+        )
+        rows = await cursor.fetchall()
+        messages = [dict(row) for row in rows]
+        messages.reverse()
+        return messages
 
 
 class AuroraStore:
@@ -954,6 +1139,205 @@ class AuroraStore:
             "commentary": ball_data["commentary"],
             "created_at": _serialize_timestamp(now),
         }
+
+    async def update_ball_commentary(
+        self,
+        match_id: str,
+        seq: int,
+        commentary: str,
+    ) -> None:
+        async with self._pool().acquire() as connection:
+            await connection.execute(
+                "UPDATE balls SET commentary = $1 WHERE match_id = $2 AND seq = $3",
+                commentary,
+                match_id,
+                seq,
+            )
+
+    async def create_prediction(
+        self,
+        match_id: str,
+        user_id: str,
+        innings: int,
+        over: int,
+        bucket: str,
+    ) -> dict[str, Any]:
+        prediction_id = _new_id()
+        now = datetime.now(timezone.utc)
+        async with self._pool().acquire() as connection:
+            try:
+                await connection.execute(
+                    """
+                    INSERT INTO predictions (
+                        id, match_id, user_id, innings, over, bucket,
+                        actual_runs, points, scored_at, created_at
+                    )
+                    VALUES ($1, $2, $3, $4, $5, $6, NULL, NULL, NULL, $7)
+                    """,
+                    prediction_id,
+                    match_id,
+                    user_id,
+                    innings,
+                    over,
+                    bucket,
+                    now,
+                )
+            except asyncpg.UniqueViolationError as exc:
+                raise DuplicatePredictionError(
+                    "You have already predicted this over"
+                ) from exc
+
+        return {
+            "id": prediction_id,
+            "match_id": match_id,
+            "user_id": user_id,
+            "innings": innings,
+            "over": over,
+            "bucket": bucket,
+            "actual_runs": None,
+            "points": None,
+            "scored_at": None,
+            "created_at": _serialize_timestamp(now),
+        }
+
+    async def score_predictions_for_over(
+        self,
+        match_id: str,
+        innings: int,
+        over: int,
+        actual_runs: int,
+    ) -> list[dict[str, Any]]:
+        from predictions import bucket_for_runs, score_prediction_bucket
+
+        actual_bucket = bucket_for_runs(actual_runs)
+        now = datetime.now(timezone.utc)
+        scored: list[dict[str, Any]] = []
+
+        async with self._pool().acquire() as connection:
+            async with connection.transaction():
+                rows = await connection.fetch(
+                    """
+                    SELECT id, match_id, user_id, innings, over, bucket, created_at
+                    FROM predictions
+                    WHERE match_id = $1 AND innings = $2 AND over = $3 AND scored_at IS NULL
+                    """,
+                    match_id,
+                    innings,
+                    over,
+                )
+                for row in rows:
+                    pred = dict(row)
+                    pred["created_at"] = _serialize_timestamp(pred["created_at"])
+                    points = score_prediction_bucket(pred["bucket"], actual_bucket)
+                    await connection.execute(
+                        """
+                        UPDATE predictions
+                        SET actual_runs = $1, points = $2, scored_at = $3
+                        WHERE id = $4
+                        """,
+                        actual_runs,
+                        points,
+                        now,
+                        pred["id"],
+                    )
+                    pred["actual_runs"] = actual_runs
+                    pred["points"] = points
+                    pred["scored_at"] = _serialize_timestamp(now)
+                    scored.append(pred)
+
+        return scored
+
+    async def get_leaderboard(self, match_id: str) -> list[dict[str, Any]]:
+        async with self._pool().acquire() as connection:
+            rows = await connection.fetch(
+                """
+                SELECT
+                    p.user_id,
+                    u.name,
+                    COALESCE(SUM(p.points), 0) AS total_points,
+                    COALESCE(SUM(CASE WHEN p.points = 10 THEN 1 ELSE 0 END), 0) AS exact_hits,
+                    COALESCE(SUM(CASE WHEN p.points = 3 THEN 1 ELSE 0 END), 0) AS adjacent_hits,
+                    COUNT(p.id) AS predictions_count,
+                    COUNT(p.scored_at) AS scored_count
+                FROM predictions p
+                JOIN users u ON u.id = p.user_id
+                WHERE p.match_id = $1
+                GROUP BY p.user_id, u.name
+                ORDER BY total_points DESC, exact_hits DESC, adjacent_hits DESC, u.name ASC
+                """,
+                match_id,
+            )
+        results: list[dict[str, Any]] = []
+        for rank, row in enumerate(rows, start=1):
+            results.append(
+                {
+                    "rank": rank,
+                    "user_id": row["user_id"],
+                    "name": row["name"],
+                    "total_points": int(row["total_points"]),
+                    "exact_hits": int(row["exact_hits"]),
+                    "adjacent_hits": int(row["adjacent_hits"]),
+                    "predictions_count": int(row["predictions_count"]),
+                    "scored_count": int(row["scored_count"]),
+                }
+            )
+        return results
+
+    async def create_chat_message(
+        self,
+        match_id: str,
+        user_id: str,
+        user_name: str,
+        text: str,
+    ) -> dict[str, Any]:
+        msg_id = _new_id()
+        now = datetime.now(timezone.utc)
+        async with self._pool().acquire() as connection:
+            await connection.execute(
+                """
+                INSERT INTO chat_messages (id, match_id, user_id, user_name, text, created_at)
+                VALUES ($1, $2, $3, $4, $5, $6)
+                """,
+                msg_id,
+                match_id,
+                user_id,
+                user_name,
+                text,
+                now,
+            )
+        return {
+            "id": msg_id,
+            "match_id": match_id,
+            "user_id": user_id,
+            "user_name": user_name,
+            "text": text,
+            "created_at": _serialize_timestamp(now),
+        }
+
+    async def list_chat_messages(
+        self,
+        match_id: str,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        async with self._pool().acquire() as connection:
+            rows = await connection.fetch(
+                """
+                SELECT id, match_id, user_id, user_name, text, created_at
+                FROM chat_messages
+                WHERE match_id = $1
+                ORDER BY created_at DESC
+                LIMIT $2
+                """,
+                match_id,
+                limit,
+            )
+        messages = []
+        for row in rows:
+            item = dict(row)
+            item["created_at"] = _serialize_timestamp(item["created_at"])
+            messages.append(item)
+        messages.reverse()
+        return messages
 
 
 Store = SQLiteStore | AuroraStore
