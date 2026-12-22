@@ -5,7 +5,17 @@ from contextlib import asynccontextmanager
 import os
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query, status
+from fastapi import (
+    APIRouter,
+    Body,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from vercel.oidc.aio import get_vercel_oidc_token
 
@@ -26,6 +36,7 @@ from schemas import (
 )
 from simulator import run_demo_simulator_loop, simulate_deliveries
 from storage import DuplicateEmailError, close_store, get_store
+from ws_hub import format_ball_ws_message, get_ws_hub, start_ws_hub, stop_ws_hub
 
 
 @asynccontextmanager
@@ -33,6 +44,7 @@ async def lifespan(_: FastAPI):
     # Note: In Vercel preview/production with AuroraStore, get_store() requires a
     # request-scoped Vercel OIDC token, so we only run the local background loop
     # outside serverless preview/production environments.
+    await start_ws_hub()
     stop_event = asyncio.Event()
     demo_task: asyncio.Task[None] | None = None
 
@@ -50,6 +62,7 @@ async def lifespan(_: FastAPI):
                 await demo_task
             except asyncio.CancelledError:
                 pass
+        await stop_ws_hub()
         await close_store()
 
 
@@ -199,3 +212,103 @@ async def simulate_match(
 app.include_router(api_router, prefix="/api")
 # Prefix-stripped alias for Vercel Services where `/api/*` is rewritten to `/*`.
 app.include_router(api_router, include_in_schema=False)
+
+
+async def _handle_match_websocket(
+    websocket: WebSocket,
+    match_id: str,
+    since: int,
+) -> None:
+    await websocket.accept()
+    store = await get_store()
+    match = await store.get_match(match_id)
+    if match is None:
+        await websocket.close(code=1008, reason=f"Match '{match_id}' not found")
+        return
+
+    hub = get_ws_hub()
+    await hub.start()
+
+    # Subscribe BEFORE reading persisted balls so any ball published during the
+    # replay query is buffered in `queue` rather than lost.
+    sub_id, queue = hub.subscribe(match_id)
+    try:
+        highest_seq_sent = since
+        historical_balls = await store.get_balls(match_id, since=since)
+        for ball in historical_balls:
+            ball_seq = int(ball["seq"])
+            if ball_seq > highest_seq_sent:
+                await websocket.send_json(format_ball_ws_message(ball))
+                highest_seq_sent = ball_seq
+
+        async def send_if_newer(msg: dict[str, Any]) -> None:
+            nonlocal highest_seq_sent
+            msg_seq = int(msg["seq"])
+            if msg_seq <= highest_seq_sent:
+                return
+
+            # Gap guard: if a live message jumps ahead of expected next seq,
+            # fill any missing balls from persistent storage in ascending order.
+            expected_next = max(highest_seq_sent, 0) + 1
+            if msg_seq > expected_next:
+                query_since = max(highest_seq_sent, 0)
+                missing_balls = await store.get_balls(match_id, since=query_since)
+                for missing in missing_balls:
+                    m_seq = int(missing["seq"])
+                    if highest_seq_sent < m_seq < msg_seq:
+                        await websocket.send_json(format_ball_ws_message(missing))
+                        highest_seq_sent = m_seq
+
+            if msg_seq > highest_seq_sent:
+                await websocket.send_json(msg)
+                highest_seq_sent = msg_seq
+
+        async def sender_loop() -> None:
+            while True:
+                msg = await queue.get()
+                await send_if_newer(msg)
+
+        async def receiver_loop() -> None:
+            while True:
+                event = await websocket.receive()
+                if event.get("type") == "websocket.disconnect":
+                    return
+
+        sender_task = asyncio.create_task(sender_loop())
+        receiver_task = asyncio.create_task(receiver_loop())
+        try:
+            _done, pending = await asyncio.wait(
+                {sender_task, receiver_task},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for task in pending:
+                task.cancel()
+            for task in pending:
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+        except WebSocketDisconnect:
+            pass
+    except WebSocketDisconnect:
+        pass
+    finally:
+        hub.unsubscribe(match_id, sub_id)
+
+
+@app.websocket("/ws")
+async def match_websocket(
+    websocket: WebSocket,
+    match_id: str = Query(..., alias="matchId"),
+    since: int = Query(default=0, ge=-1),
+) -> None:
+    await _handle_match_websocket(websocket, match_id=match_id, since=since)
+
+
+@app.websocket("/api/ws")
+async def match_websocket_api_alias(
+    websocket: WebSocket,
+    match_id: str = Query(..., alias="matchId"),
+    since: int = Query(default=0, ge=-1),
+) -> None:
+    await _handle_match_websocket(websocket, match_id=match_id, since=since)

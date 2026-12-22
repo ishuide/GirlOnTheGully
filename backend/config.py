@@ -50,3 +50,12 @@ def is_demo_loop_disabled() -> bool:
         "true",
         "yes",
     }
+
+
+def get_redis_url() -> str | None:
+    url = os.environ.get("REDIS_URL", "").strip()
+    return url or None
+
+
+def get_redis_channel_prefix() -> str:
+    return os.environ.get("REDIS_CHANNEL_PREFIX", "krikbuzz:match").strip() or "krikbuzz:match"

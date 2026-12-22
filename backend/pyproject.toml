@@ -9,6 +9,7 @@ dependencies = [
   "boto3>=1.43.29",
   "fastapi>=0.124.2",
   "pyjwt>=2.9.0",
+  "redis>=5.2.0",
   "uvicorn>=0.38.0",
   "vercel>=0.5.9",
   "websockets>=14.0",

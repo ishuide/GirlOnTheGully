@@ -7,6 +7,7 @@ from typing import Any
 
 from config import get_demo_sim_interval
 from storage import BallRecord, Store, compute_scoreboard, get_store
+from ws_hub import WebSocketHub, get_ws_hub
 
 logger = logging.getLogger(__name__)
 
@@ -167,6 +168,7 @@ async def simulate_deliveries(
     match_id: str,
     count: int = 1,
     rng: random.Random | None = None,
+    hub: WebSocketHub | None = None,
 ) -> tuple[list[BallRecord], dict[str, Any]]:
     """Generate and persist ``count`` realistic T20 deliveries for ``match_id``.
 
@@ -244,6 +246,8 @@ async def simulate_deliveries(
         )
         balls.append(stored_ball)
         emitted.append(stored_ball)
+        active_hub = hub if hub is not None else get_ws_hub()
+        await active_hub.publish_ball(match_id, stored_ball)
 
     final_scoreboard = compute_scoreboard(balls)
     return emitted, final_scoreboard
