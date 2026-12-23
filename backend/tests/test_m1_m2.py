@@ -293,3 +293,46 @@ async def test_demo_background_simulator_emits_deliveries(
     seqs = [b["seq"] for b in balls]
     assert seqs == list(range(1, len(balls) + 1))
     await close_store()
+
+
+@pytest.mark.asyncio
+async def test_simulated_balls_include_additive_telemetry_fields(
+    client: httpx.AsyncClient,
+) -> None:
+    admin_login = await client.post(
+        "/api/auth/login",
+        json={
+            "email": "referee@krikbuzz.live",
+            "password": "super-secret-admin-pass",
+        },
+    )
+    admin_token = admin_login.json()["token"]
+    sim_res = await client.post(
+        "/api/matches/demo/simulate",
+        json={"count": 8},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert sim_res.status_code == 200
+    emitted = sim_res.json()["emitted"]
+    assert len(emitted) == 8
+
+    balls_res = await client.get("/api/matches/demo/balls?since=0")
+    assert balls_res.status_code == 200
+    fetched = balls_res.json()["balls"]
+    assert len(fetched) == 8
+
+    valid_types = {"Yorker", "Bouncer", "Good Length", "Slower One", "Full Toss"}
+    for ball in emitted + fetched:
+        assert isinstance(ball["speed_kmh"], (int, float))
+        assert 118.0 <= float(ball["speed_kmh"]) <= 152.5
+        assert ball["delivery_type"] in valid_types
+        for coord in ("bounce_x", "bounce_z", "target_x", "target_z"):
+            assert isinstance(ball[coord], (int, float))
+        assert ball["is_boundary"] is (int(ball["runs_off_bat"]) >= 4)
+
+    # Regression check: ensure no UTF-8 mojibake remains in simulator templates.
+    from simulator import DELIVERY_OUTCOMES
+
+    for outcome in DELIVERY_OUTCOMES:
+        commentary_tmpl = outcome[-1]
+        assert "â" not in commentary_tmpl and "Ã" not in commentary_tmpl

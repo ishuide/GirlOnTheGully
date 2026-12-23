@@ -100,6 +100,13 @@ class BallEvent(BaseModel):
     bowler: str
     commentary: str
     created_at: str
+    speed_kmh: float | None = None
+    delivery_type: str | None = None
+    bounce_x: float | None = None
+    bounce_z: float | None = None
+    target_x: float | None = None
+    target_z: float | None = None
+    is_boundary: bool | None = None
 
 
 class BallsResponse(BaseModel):

@@ -149,6 +149,21 @@ def _normalize_ball_row(row: Any) -> BallRecord:
     record["is_legal"] = bool(record["is_legal"])
     record["is_wicket"] = bool(record["is_wicket"])
     record["created_at"] = _serialize_timestamp(record["created_at"])
+
+    speed_kmh = record.get("speed_kmh")
+    record["speed_kmh"] = float(speed_kmh) if speed_kmh is not None else None
+    delivery_type = record.get("delivery_type")
+    record["delivery_type"] = str(delivery_type) if delivery_type is not None else None
+    bounce_x = record.get("bounce_x")
+    record["bounce_x"] = float(bounce_x) if bounce_x is not None else None
+    bounce_z = record.get("bounce_z")
+    record["bounce_z"] = float(bounce_z) if bounce_z is not None else None
+    target_x = record.get("target_x")
+    record["target_x"] = float(target_x) if target_x is not None else None
+    target_z = record.get("target_z")
+    record["target_z"] = float(target_z) if target_z is not None else None
+    is_boundary = record.get("is_boundary")
+    record["is_boundary"] = bool(is_boundary) if is_boundary is not None else None
     return record
 
 
@@ -255,10 +270,34 @@ class SQLiteStore:
                 bowler TEXT NOT NULL,
                 commentary TEXT NOT NULL,
                 created_at TEXT NOT NULL,
+                speed_kmh REAL,
+                delivery_type TEXT,
+                bounce_x REAL,
+                bounce_z REAL,
+                target_x REAL,
+                target_z REAL,
+                is_boundary INTEGER,
                 UNIQUE(match_id, seq)
             )
             """
         )
+        # Idempotent migration for existing SQLite databases created before telemetry fields.
+        pragma_cursor = await self.connection.execute("PRAGMA table_info(balls)")
+        existing_cols = {str(col["name"]) for col in await pragma_cursor.fetchall()}
+        sqlite_telemetry_cols = [
+            ("speed_kmh", "REAL"),
+            ("delivery_type", "TEXT"),
+            ("bounce_x", "REAL"),
+            ("bounce_z", "REAL"),
+            ("target_x", "REAL"),
+            ("target_z", "REAL"),
+            ("is_boundary", "INTEGER"),
+        ]
+        for col_name, col_type in sqlite_telemetry_cols:
+            if col_name not in existing_cols:
+                await self.connection.execute(
+                    f"ALTER TABLE balls ADD COLUMN {col_name} {col_type}"
+                )
         await self.connection.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_balls_match_seq
@@ -470,7 +509,9 @@ class SQLiteStore:
             SELECT id, match_id, seq, innings, over, ball_in_over,
                    runs, runs_off_bat, extra_runs, extra_type,
                    is_legal, is_wicket, wicket_type,
-                   batter, bowler, commentary, created_at
+                   batter, bowler, commentary, created_at,
+                   speed_kmh, delivery_type, bounce_x, bounce_z,
+                   target_x, target_z, is_boundary
             FROM balls
             WHERE match_id = ? AND seq > ?
             ORDER BY seq ASC
@@ -487,6 +528,40 @@ class SQLiteStore:
     ) -> BallRecord:
         ball_id = _new_id()
         now = _now()
+        speed_kmh = (
+            float(ball_data["speed_kmh"])
+            if ball_data.get("speed_kmh") is not None
+            else None
+        )
+        delivery_type = (
+            str(ball_data["delivery_type"])
+            if ball_data.get("delivery_type") is not None
+            else None
+        )
+        bounce_x = (
+            float(ball_data["bounce_x"])
+            if ball_data.get("bounce_x") is not None
+            else None
+        )
+        bounce_z = (
+            float(ball_data["bounce_z"])
+            if ball_data.get("bounce_z") is not None
+            else None
+        )
+        target_x = (
+            float(ball_data["target_x"])
+            if ball_data.get("target_x") is not None
+            else None
+        )
+        target_z = (
+            float(ball_data["target_z"])
+            if ball_data.get("target_z") is not None
+            else None
+        )
+        is_boundary_raw = ball_data.get("is_boundary")
+        is_boundary_bool = bool(is_boundary_raw) if is_boundary_raw is not None else None
+        is_boundary_int = None if is_boundary_bool is None else (1 if is_boundary_bool else 0)
+
         async with self._write_lock:
             db = self._db()
             cursor = await db.execute(
@@ -502,9 +577,11 @@ class SQLiteStore:
                     id, match_id, seq, innings, over, ball_in_over,
                     runs, runs_off_bat, extra_runs, extra_type,
                     is_legal, is_wicket, wicket_type,
-                    batter, bowler, commentary, created_at
+                    batter, bowler, commentary, created_at,
+                    speed_kmh, delivery_type, bounce_x, bounce_z,
+                    target_x, target_z, is_boundary
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     ball_id,
@@ -524,6 +601,13 @@ class SQLiteStore:
                     ball_data["bowler"],
                     ball_data["commentary"],
                     now,
+                    speed_kmh,
+                    delivery_type,
+                    bounce_x,
+                    bounce_z,
+                    target_x,
+                    target_z,
+                    is_boundary_int,
                 ),
             )
             await db.execute(
@@ -550,6 +634,13 @@ class SQLiteStore:
             "bowler": ball_data["bowler"],
             "commentary": ball_data["commentary"],
             "created_at": now,
+            "speed_kmh": speed_kmh,
+            "delivery_type": delivery_type,
+            "bounce_x": bounce_x,
+            "bounce_z": bounce_z,
+            "target_x": target_x,
+            "target_z": target_z,
+            "is_boundary": is_boundary_bool,
         }
 
     async def update_ball_commentary(
@@ -799,10 +890,29 @@ class AuroraStore:
                     bowler VARCHAR(128) NOT NULL,
                     commentary TEXT NOT NULL,
                     created_at TIMESTAMPTZ NOT NULL,
+                    speed_kmh DOUBLE PRECISION,
+                    delivery_type VARCHAR(64),
+                    bounce_x DOUBLE PRECISION,
+                    bounce_z DOUBLE PRECISION,
+                    target_x DOUBLE PRECISION,
+                    target_z DOUBLE PRECISION,
+                    is_boundary BOOLEAN,
                     UNIQUE(match_id, seq)
                 )
                 """
             )
+            for col_name, col_type in [
+                ("speed_kmh", "DOUBLE PRECISION"),
+                ("delivery_type", "VARCHAR(64)"),
+                ("bounce_x", "DOUBLE PRECISION"),
+                ("bounce_z", "DOUBLE PRECISION"),
+                ("target_x", "DOUBLE PRECISION"),
+                ("target_z", "DOUBLE PRECISION"),
+                ("is_boundary", "BOOLEAN"),
+            ]:
+                await connection.execute(
+                    f"ALTER TABLE balls ADD COLUMN IF NOT EXISTS {col_name} {col_type}"
+                )
             await connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS predictions (
@@ -1056,7 +1166,9 @@ class AuroraStore:
                 SELECT id, match_id, seq, innings, over, ball_in_over,
                        runs, runs_off_bat, extra_runs, extra_type,
                        is_legal, is_wicket, wicket_type,
-                       batter, bowler, commentary, created_at
+                       batter, bowler, commentary, created_at,
+                       speed_kmh, delivery_type, bounce_x, bounce_z,
+                       target_x, target_z, is_boundary
                 FROM balls
                 WHERE match_id = $1 AND seq > $2
                 ORDER BY seq ASC
@@ -1073,6 +1185,39 @@ class AuroraStore:
     ) -> BallRecord:
         ball_id = _new_id()
         now = datetime.now(timezone.utc)
+        speed_kmh = (
+            float(ball_data["speed_kmh"])
+            if ball_data.get("speed_kmh") is not None
+            else None
+        )
+        delivery_type = (
+            str(ball_data["delivery_type"])
+            if ball_data.get("delivery_type") is not None
+            else None
+        )
+        bounce_x = (
+            float(ball_data["bounce_x"])
+            if ball_data.get("bounce_x") is not None
+            else None
+        )
+        bounce_z = (
+            float(ball_data["bounce_z"])
+            if ball_data.get("bounce_z") is not None
+            else None
+        )
+        target_x = (
+            float(ball_data["target_x"])
+            if ball_data.get("target_x") is not None
+            else None
+        )
+        target_z = (
+            float(ball_data["target_z"])
+            if ball_data.get("target_z") is not None
+            else None
+        )
+        is_boundary_raw = ball_data.get("is_boundary")
+        is_boundary_bool = bool(is_boundary_raw) if is_boundary_raw is not None else None
+
         async with self._write_lock:
             async with self._pool().acquire() as connection:
                 async with connection.transaction():
@@ -1087,13 +1232,17 @@ class AuroraStore:
                             id, match_id, seq, innings, over, ball_in_over,
                             runs, runs_off_bat, extra_runs, extra_type,
                             is_legal, is_wicket, wicket_type,
-                            batter, bowler, commentary, created_at
+                            batter, bowler, commentary, created_at,
+                            speed_kmh, delivery_type, bounce_x, bounce_z,
+                            target_x, target_z, is_boundary
                         )
                         VALUES (
                             $1, $2, $3, $4, $5, $6,
                             $7, $8, $9, $10,
                             $11, $12, $13,
-                            $14, $15, $16, $17
+                            $14, $15, $16, $17,
+                            $18, $19, $20, $21,
+                            $22, $23, $24
                         )
                         """,
                         ball_id,
@@ -1113,6 +1262,13 @@ class AuroraStore:
                         ball_data["bowler"],
                         ball_data["commentary"],
                         now,
+                        speed_kmh,
+                        delivery_type,
+                        bounce_x,
+                        bounce_z,
+                        target_x,
+                        target_z,
+                        is_boundary_bool,
                     )
                     await connection.execute(
                         "UPDATE matches SET status = 'live', updated_at = $1 WHERE id = $2",
@@ -1138,6 +1294,13 @@ class AuroraStore:
             "bowler": ball_data["bowler"],
             "commentary": ball_data["commentary"],
             "created_at": _serialize_timestamp(now),
+            "speed_kmh": speed_kmh,
+            "delivery_type": delivery_type,
+            "bounce_x": bounce_x,
+            "bounce_z": bounce_z,
+            "target_x": target_x,
+            "target_z": target_z,
+            "is_boundary": is_boundary_bool,
         }
 
     async def update_ball_commentary(
