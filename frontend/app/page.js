@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchMatches } from "../lib/api";
 
 const LOBBY_CACHE_KEY = "krikbuzz:matches-lobby";
@@ -71,33 +71,55 @@ export default function MatchLobbyPage() {
     return () => clearInterval(timer);
   }, [loadMatches]);
 
-  const filteredMatches = matches.filter((m) => {
-    if (filter === "live") return m.status === "live";
-    if (filter === "upcoming") return m.status !== "live";
-    return true;
-  });
+  const featuredMatch = useMemo(() => {
+    if (matches.length === 0) return null;
+    return (
+      matches.find((m) => m.id === "demo") ||
+      matches.find((m) => m.status === "live") ||
+      matches[0]
+    );
+  }, [matches]);
+
+  const fixtureRows = useMemo(() => {
+    if (matches.length === 0) return [];
+    if (filter === "live") {
+      return matches.filter((m) => m.status === "live");
+    }
+    if (filter === "upcoming") {
+      return matches.filter((m) => m.status !== "live");
+    }
+    // In "all" view, show the remaining fixtures cleanly below the featured live stage.
+    const rest = featuredMatch
+      ? matches.filter((m) => m.id !== featuredMatch.id)
+      : matches;
+    return rest.length > 0 ? rest : matches;
+  }, [matches, filter, featuredMatch]);
+
+  const liveCount = matches.filter((m) => m.status === "live").length;
+  const upcomingCount = matches.filter((m) => m.status !== "live").length;
+
+  const featuredSb = featuredMatch?.scoreboard || {
+    innings: 1,
+    runs: 0,
+    wickets: 0,
+    overs: "0.0",
+    run_rate: 0,
+    target: null,
+  };
+  const featuredBatting = featuredMatch?.batting_team || featuredMatch?.team_a || "TBA";
+  const featuredBowling = featuredMatch?.bowling_team || featuredMatch?.team_b || "TBA";
+  const featuredStarted =
+    Number(featuredMatch?.last_seq || 0) > 0 ||
+    Number(featuredSb.runs || 0) > 0 ||
+    featuredSb.overs !== "0.0";
 
   return (
-    <div>
-      <section className="lobby-hero" aria-label="Krikbuzz Live Welcome Banner">
-        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-          <span className="badge badge-live">
-            <span className="pulse-dot" />
-            Night-Match Floodlight Edition
-          </span>
-          <span className="badge badge-amber">Sub-Second WebSocket Stream</span>
-        </div>
-        <h1>Gully Heart. Stadium Floodlights. Every Ball Live.</h1>
-        <p>
-          Follow real-time ball-by-ball T20 action, lock over-run predictions before the bowler runs in, banter in AI-moderated dugout chat, and ask zero-hallucination stats questions by text or voice.
-        </p>
-      </section>
-
+    <div className="lobby-shell">
       {usingCache && (
-        <div className="alert alert-amber" role="status" style={{ marginBottom: "1rem" }}>
+        <div className="alert alert-amber" role="status">
           <span>
-            Offline PWA Mode — showing last cached match lobby
-            {cachedAt ? ` (saved ${new Date(cachedAt).toLocaleTimeString()})` : ""}.
+            Offline PWA Mode — showing cached match centre
+            {cachedAt ? ` (${new Date(cachedAt).toLocaleTimeString()})` : ""}.
           </span>
           <button
             type="button"
@@ -110,7 +132,7 @@ export default function MatchLobbyPage() {
       )}
 
       {error && (
-        <div className="alert alert-crimson" role="alert" style={{ marginBottom: "1rem" }}>
+        <div className="alert alert-crimson" role="alert">
           <span>{error}</span>
           <button
             type="button"
@@ -125,136 +147,183 @@ export default function MatchLobbyPage() {
         </div>
       )}
 
-      <div className="filter-bar">
-        <div className="pill-tabs" role="tablist" aria-label="Filter matches by status">
-          {[
-            { id: "all", label: `All (${matches.length})` },
-            {
-              id: "live",
-              label: `Live (${matches.filter((m) => m.status === "live").length})`,
-            },
-            {
-              id: "upcoming",
-              label: `Upcoming (${matches.filter((m) => m.status !== "live").length})`,
-            },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={filter === tab.id}
-              className={`pill-tab ${filter === tab.id ? "active" : ""}`}
-              onClick={() => setFilter(tab.id)}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={() => loadMatches(false)}
-        >
-          Refresh Scores
-        </button>
-      </div>
-
+      {/* Featured Live Match Stage */}
       {loading ? (
-        <div className="match-grid" aria-label="Loading matches">
-          {[1, 2, 3].map((n) => (
-            <div key={n} className="skeleton" style={{ height: "14.5rem" }} />
-          ))}
-        </div>
-      ) : filteredMatches.length === 0 ? (
-        <div className="empty-state">
-          No matches found in this view. Switch filter tabs or refresh scores.
-        </div>
+        <div className="skeleton" style={{ height: "13.5rem" }} aria-label="Loading featured match" />
       ) : (
-        <div className="match-grid">
-          {filteredMatches.map((match) => {
-            const sb = match.scoreboard || {
-              innings: 1,
-              runs: 0,
-              wickets: 0,
-              overs: "0.0",
-              run_rate: 0,
-            };
-            const isLive = match.status === "live";
-            return (
-              <article key={match.id} className="match-card">
-                <div>
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: "0.5rem",
-                      marginBottom: "0.6rem",
-                    }}
-                  >
+        featuredMatch && (
+          <section className="featured-stage" aria-label="Featured Live Match">
+            <div className="featured-stage-top">
+              <div className="featured-badges">
+                <span className="badge badge-live">
+                  <span className="pulse-dot" />
+                  {featuredMatch.status === "live" ? "FEATURED LIVE T20" : "FEATURED MATCH"}
+                </span>
+                <span className="featured-venue">
+                  {featuredMatch.venue} • {featuredMatch.max_overs} Overs
+                </span>
+              </div>
+              <span className="featured-innings mono">
+                Innings {featuredSb.innings}
+                {featuredSb.target != null ? ` • Target ${featuredSb.target}` : ""}
+              </span>
+            </div>
+
+            <div className="featured-stage-body">
+              <div className="featured-teams-col">
+                <div className="team-tag-row">
+                  <span className="team-tag team-tag-batting">{featuredBatting}</span>
+                  <span className="team-vs">batting vs</span>
+                  <span className="team-tag">{featuredBowling}</span>
+                </div>
+                <h1 className="featured-match-title">{featuredMatch.title}</h1>
+              </div>
+
+              <div className="featured-score-col" aria-live="polite">
+                <div className="featured-score-digits tabular-nums">
+                  {featuredStarted ? `${featuredSb.runs}/${featuredSb.wickets}` : "0/0"}
+                </div>
+                <div className="featured-score-sub mono">
+                  <span>{featuredSb.overs} / {featuredMatch.max_overs} ov</span>
+                  <span className="featured-dot">•</span>
+                  <span>CRR {Number(featuredSb.run_rate || 0).toFixed(2)}</span>
+                </div>
+              </div>
+
+              <div className="featured-cta-col">
+                <Link
+                  href={`/matches/${encodeURIComponent(featuredMatch.id)}`}
+                  className="btn btn-amber featured-cta-btn"
+                >
+                  Enter Live Match Centre →
+                </Link>
+              </div>
+            </div>
+          </section>
+        )
+      )}
+
+      {/* Compact Fixture Rows Section */}
+      <section className="fixtures-section" aria-label="Match Fixtures">
+        <div className="lobby-toolbar">
+          <div className="lobby-heading">
+            <h2 className="lobby-title">Fixtures &amp; Live Schedule</h2>
+            <span className="lobby-count mono">{liveCount} LIVE</span>
+          </div>
+
+          <div className="lobby-controls">
+            <div className="underline-tabs" role="tablist" aria-label="Filter matches by status">
+              {[
+                { id: "all", label: `Other Fixtures` },
+                { id: "live", label: `All Live (${liveCount})` },
+                { id: "upcoming", label: `Upcoming (${upcomingCount})` },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === tab.id}
+                  className={`underline-tab ${filter === tab.id ? "active" : ""}`}
+                  onClick={() => setFilter(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => loadMatches(false)}
+            >
+              Refresh
+            </button>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="fixture-list" aria-label="Loading fixture rows">
+            {[1, 2].map((n) => (
+              <div key={n} className="skeleton" style={{ height: "4.8rem" }} />
+            ))}
+          </div>
+        ) : fixtureRows.length === 0 ? (
+          <div className="empty-state">
+            No fixtures in this filter. Switch tabs above or refresh scores.
+          </div>
+        ) : (
+          <div className="fixture-list">
+            {fixtureRows.map((match) => {
+              const sb = match.scoreboard || {
+                innings: 1,
+                runs: 0,
+                wickets: 0,
+                overs: "0.0",
+                run_rate: 0,
+              };
+              const isLive = match.status === "live";
+              const battingTeam = match.batting_team || match.team_a;
+              const bowlingTeam = match.bowling_team || match.team_b;
+              const hasStarted =
+                Number(match.last_seq || 0) > 0 ||
+                Number(sb.runs || 0) > 0 ||
+                sb.overs !== "0.0";
+
+              return (
+                <article
+                  key={match.id}
+                  className={`fixture-row ${isLive ? "fixture-row-live" : ""}`}
+                >
+                  <div className="fixture-row-main">
                     <span className={`badge ${isLive ? "badge-live" : "badge-slate"}`}>
                       {isLive && <span className="pulse-dot" />}
-                      {match.id === "demo" ? "ALWAYS LIVE DEMO" : match.status}
+                      {isLive ? "LIVE" : "UPCOMING"}
                     </span>
-                    <span className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                      seq #{match.last_seq || 0}
-                    </span>
+
+                    <div className="fixture-teams-meta">
+                      <div className="fixture-title-line">
+                        <span className="team-tag team-tag-batting">{battingTeam}</span>
+                        <span className="team-vs">vs</span>
+                        <span className="team-tag">{bowlingTeam}</span>
+                        <span className="fixture-title">{match.title}</span>
+                      </div>
+                      <span className="fixture-venue">
+                        {match.venue} • T{match.max_overs}
+                      </span>
+                    </div>
                   </div>
 
-                  <h2
-                    style={{
-                      margin: "0 0 0.25rem",
-                      fontFamily: "var(--font-display)",
-                      fontSize: "1.12rem",
-                      fontWeight: 700,
-                    }}
-                  >
-                    {match.title}
-                  </h2>
-                  <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--text-muted)" }}>
-                    {match.venue} • T{match.max_overs}
-                  </p>
-                </div>
+                  <div className="fixture-row-right">
+                    <div className="fixture-score-box" aria-label={`${battingTeam} score`}>
+                      {hasStarted ? (
+                        <>
+                          <span className="fixture-score-num tabular-nums">
+                            {sb.runs}/{sb.wickets}
+                          </span>
+                          <span className="fixture-score-overs mono">
+                            ({sb.overs} ov • CRR {Number(sb.run_rate || 0).toFixed(2)})
+                          </span>
+                        </>
+                      ) : (
+                        <span className="fixture-score-upcoming mono">
+                          Awaiting First Ball
+                        </span>
+                      )}
+                    </div>
 
-                <div className="match-card-score" aria-label={`${match.batting_team} score`}>
-                  <div>
-                    <div
-                      style={{
-                        fontSize: "0.76rem",
-                        fontWeight: 700,
-                        color: "var(--amber)",
-                        letterSpacing: "0.04em",
-                      }}
+                    <Link
+                      href={`/matches/${encodeURIComponent(match.id)}`}
+                      className={`btn btn-sm ${isLive ? "btn-amber" : "btn-outline-amber"}`}
                     >
-                      {match.batting_team} (Inn {sb.innings})
-                    </div>
-                    <div className="score-big">
-                      {sb.runs}/{sb.wickets}
-                    </div>
+                      {isLive ? "Watch Live →" : "Match Centre →"}
+                    </Link>
                   </div>
-                  <div style={{ textAlign: "right" }}>
-                    <div className="score-overs mono">
-                      {sb.overs} / {match.max_overs} ov
-                    </div>
-                    <div className="mono" style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
-                      CRR {Number(sb.run_rate || 0).toFixed(2)}
-                    </div>
-                  </div>
-                </div>
-
-                <Link
-                  href={`/matches/${encodeURIComponent(match.id)}`}
-                  className={`btn ${isLive ? "btn-amber" : ""}`}
-                  style={{ width: "100%" }}
-                >
-                  {isLive ? "Enter 3D Dugout →" : "Enter 3D Dugout →"}
-                </Link>
-              </article>
-            );
-          })}
-        </div>
-      )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

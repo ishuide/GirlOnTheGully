@@ -206,7 +206,7 @@ export default function AskAnalystPanel({ matchId }) {
                 fontSize: "0.86rem",
               }}
             >
-              <div style={{ color: "var(--amber)", fontWeight: 700, marginBottom: "0.2rem" }}>
+              <div style={{ color: "var(--text-cream)", fontWeight: 700, marginBottom: "0.2rem" }}>
                 Q: {item.q}
               </div>
               <div style={{ color: "var(--text-primary)" }}>{item.a}</div>

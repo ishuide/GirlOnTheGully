@@ -114,10 +114,8 @@ export default function BallFeed({ balls, loading, activeSeq = null, onSelectBal
                     )}
                     {ball.ai_enriched && (
                       <span
-                        className="badge badge-emerald"
+                        className="badge badge-amber"
                         style={{
-                          background: "var(--emerald-soft)",
-                          color: "#34d399",
                           fontSize: "0.63rem",
                           padding: "0.08rem 0.42rem",
                         }}

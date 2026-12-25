@@ -68,7 +68,7 @@ export default function LeaderboardPanel({ leaderboard, loading }) {
                       style={{
                         textAlign: "right",
                         fontWeight: 800,
-                        color: "var(--emerald)",
+                        color: "var(--text-cream)",
                       }}
                     >
                       {entry.total_points}

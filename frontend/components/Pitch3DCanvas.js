@@ -146,14 +146,14 @@ export function resolveBallTelemetry(ball) {
 }
 
 function getOutcomeColor(ball) {
-  if (!ball) return "#94a3b8";
+  if (!ball) return "#c7b68a";
   if (ball.is_wicket) return "#ef4444";
   const batRuns = Number(ball.runs_off_bat || 0);
-  if (batRuns === 6) return "#fbbf24";
-  if (batRuns === 4 || ball.is_boundary) return "#f59e0b";
-  if (ball.extra_type === "wide" || ball.extra_type === "no_ball") return "#fcd34d";
-  if (Number(ball.runs || 0) > 0) return "#10b981";
-  return "#94a3b8";
+  if (batRuns === 6) return "#F3E5AB";
+  if (batRuns === 4 || ball.is_boundary) return "#9D7215";
+  if (ball.extra_type === "wide" || ball.extra_type === "no_ball") return "#8B640E";
+  if (Number(ball.runs || 0) > 0) return "#4ade80";
+  return "#c7b68a";
 }
 
 function getDeliveryLabel(ball) {
@@ -303,25 +303,25 @@ function FloodlightTower({ position }) {
       {/* Vertical mast */}
       <mesh position={[0, 8.5, 0]}>
         <cylinderGeometry args={[0.16, 0.34, 17, 8]} />
-        <meshStandardMaterial color="#1e293b" metalness={0.7} roughness={0.35} />
+        <meshStandardMaterial color="#8B640E" metalness={0.65} roughness={0.38} />
       </mesh>
       {/* Head frame */}
       <mesh position={[0, 17.2, 0.35]} rotation={[0.42, 0, 0]}>
         <boxGeometry args={[3.8, 1.55, 0.4]} />
-        <meshStandardMaterial color="#0f172a" metalness={0.5} roughness={0.5} />
+        <meshStandardMaterial color="#171717" metalness={0.5} roughness={0.5} />
       </mesh>
       {/* Glowing floodlight lamp bank */}
       <mesh position={[0, 17.2, 0.58]} rotation={[0.42, 0, 0]}>
         <planeGeometry args={[3.4, 1.2]} />
-        <meshBasicMaterial color="#fef3c7" side={THREE.DoubleSide} />
+        <meshBasicMaterial color="#F3E5AB" side={THREE.DoubleSide} />
       </mesh>
       {/* Subtle volumetric light beam toward pitch center */}
       <mesh position={[0, 9.6, 8.2]} rotation={[-0.78, 0, 0]}>
         <coneGeometry args={[7.4, 22, 20, 1, true]} />
         <meshBasicMaterial
-          color="#fef3c7"
+          color="#F3E5AB"
           transparent
-          opacity={0.045}
+          opacity={0.048}
           depthWrite={false}
           side={THREE.DoubleSide}
           blending={THREE.AdditiveBlending}
@@ -331,11 +331,11 @@ function FloodlightTower({ position }) {
   );
 }
 
-const STUMP_UPRIGHT_COLOR = new THREE.Color("#f1f5f9");
+const STUMP_UPRIGHT_COLOR = new THREE.Color("#F8F7F2");
 const STUMP_HIT_COLOR = new THREE.Color("#ff6b6b");
-const BAIL_UPRIGHT_COLOR = new THREE.Color("#fef3c7");
-const BAIL_HIT_COLOR = new THREE.Color("#fbbf24");
-const EMISSIVE_IDLE_COLOR = new THREE.Color("#f59e0b");
+const BAIL_UPRIGHT_COLOR = new THREE.Color("#F3E5AB");
+const BAIL_HIT_COLOR = new THREE.Color("#F3E5AB");
+const EMISSIVE_IDLE_COLOR = new THREE.Color("#9D7215");
 const EMISSIVE_HIT_COLOR = new THREE.Color("#ef4444");
 
 /**
@@ -454,8 +454,8 @@ function StumpSet({ zPosition, isBatterEnd, isWicket, progressRef }) {
         >
           <cylinderGeometry args={[0.022, 0.024, 0.78, 10]} />
           <meshStandardMaterial
-            color="#f1f5f9"
-            emissive="#f59e0b"
+            color="#F8F7F2"
+            emissive="#9D7215"
             emissiveIntensity={0.16}
             roughness={0.3}
           />
@@ -468,8 +468,8 @@ function StumpSet({ zPosition, isBatterEnd, isWicket, progressRef }) {
       >
         <cylinderGeometry args={[0.014, 0.014, 0.115, 8]} />
         <meshStandardMaterial
-          color="#fef3c7"
-          emissive="#f59e0b"
+          color="#F3E5AB"
+          emissive="#9D7215"
           emissiveIntensity={0.35}
         />
       </mesh>
@@ -480,8 +480,8 @@ function StumpSet({ zPosition, isBatterEnd, isWicket, progressRef }) {
       >
         <cylinderGeometry args={[0.014, 0.014, 0.115, 8]} />
         <meshStandardMaterial
-          color="#fef3c7"
-          emissive="#f59e0b"
+          color="#F3E5AB"
+          emissive="#9D7215"
           emissiveIntensity={0.35}
         />
       </mesh>
@@ -509,16 +509,16 @@ function PitchGroundAndCreases() {
       {/* Night-match stadium surround */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.04, 0]} receiveShadow>
         <planeGeometry args={[120, 120]} />
-        <meshStandardMaterial color="#0B1120" roughness={0.95} />
+        <meshStandardMaterial color="#171717" roughness={0.95} />
       </mesh>
 
-      {/* Main emerald stadium turf */}
+      {/* Main turf (Patch of Land #1E470C) */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} receiveShadow>
         <circleGeometry args={[26.5, 64]} />
-        <meshStandardMaterial color="#0d3b2e" roughness={0.9} />
+        <meshStandardMaterial color="#1E470C" roughness={0.9} />
       </mesh>
 
-      {/* Subtle mowed outfield concentric rings */}
+      {/* Subtle mowed outfield concentric rings (Bright Nori #275912 & deep turf) */}
       {[5.5, 10.5, 15.5, 21].map((r, idx) => (
         <mesh
           key={r}
@@ -528,7 +528,7 @@ function PitchGroundAndCreases() {
         >
           <ringGeometry args={[r - 1.35, r, 64]} />
           <meshStandardMaterial
-            color={idx % 2 === 0 ? "#114636" : "#0b3126"}
+            color={idx % 2 === 0 ? "#275912" : "#183909"}
             roughness={0.92}
           />
         </mesh>
@@ -544,9 +544,9 @@ function PitchGroundAndCreases() {
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.08, 0]}>
         <torusGeometry args={[18.5, 0.11, 10, 96]} />
         <meshStandardMaterial
-          color="#f59e0b"
-          emissive="#f59e0b"
-          emissiveIntensity={0.42}
+          color="#9D7215"
+          emissive="#9D7215"
+          emissiveIntensity={0.5}
           roughness={0.35}
         />
       </mesh>
@@ -555,7 +555,7 @@ function PitchGroundAndCreases() {
       <mesh position={[0, 1.35, 0]}>
         <cylinderGeometry args={[27.2, 26.8, 2.7, 64, 1, true]} />
         <meshStandardMaterial
-          color="#111a2e"
+          color="#1f241c"
           side={THREE.BackSide}
           roughness={0.9}
         />
@@ -563,7 +563,7 @@ function PitchGroundAndCreases() {
       {/* Glowing stadium LED ribbon around perimeter */}
       <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.9, 0]}>
         <torusGeometry args={[26.75, 0.06, 8, 96]} />
-        <meshBasicMaterial color="#10b981" transparent opacity={0.55} />
+        <meshBasicMaterial color="#F3E5AB" transparent opacity={0.58} />
       </mesh>
 
       {/* Clay batting pitch strip */}
@@ -851,18 +851,18 @@ function Pitch3DScene({
 
   return (
     <>
-      <color attach="background" args={["#0B1120"]} />
-      <fog attach="fog" args={["#0B1120", 36, 76]} />
+      <color attach="background" args={["#171717"]} />
+      <fog attach="fog" args={["#171717", 36, 76]} />
 
-      <ambientLight intensity={0.55} color="#cbd5e1" />
+      <ambientLight intensity={0.58} color="#F8F7F2" />
       <directionalLight
         position={[14, 24, -12]}
-        intensity={1.35}
-        color="#fffbeb"
+        intensity={1.38}
+        color="#F8F7F2"
         castShadow
       />
-      <directionalLight position={[-12, 16, 16]} intensity={0.65} color="#93c5fd" />
-      <pointLight position={[0, 10, 0]} intensity={1.8} color="#f8fafc" distance={34} />
+      <directionalLight position={[-12, 16, 16]} intensity={0.6} color="#F3E5AB" />
+      <pointLight position={[0, 10, 0]} intensity={1.8} color="#F8F7F2" distance={34} />
 
       <PitchGroundAndCreases />
 
@@ -950,20 +950,20 @@ function Pitch2DLiteView({ ball, telemetry, progress, notice }) {
       <svg viewBox="0 0 440 310" className="pitch-2d-svg">
         <defs>
           <radialGradient id="turfGlow" cx="50%" cy="50%" r="55%">
-            <stop offset="0%" stopColor="#14533e" />
-            <stop offset="100%" stopColor="#092920" />
+            <stop offset="0%" stopColor="#275912" />
+            <stop offset="100%" stopColor="#1E470C" />
           </radialGradient>
         </defs>
-        <rect width="440" height="310" fill="#0B1120" />
+        <rect width="440" height="310" fill="#171717" />
         <ellipse
           cx="220"
           cy="155"
           rx="194"
           ry="138"
           fill="url(#turfGlow)"
-          stroke="#f59e0b"
+          stroke="#9D7215"
           strokeWidth="2.2"
-          strokeOpacity="0.85"
+          strokeOpacity="0.92"
         />
         <ellipse
           cx="220"
@@ -1044,10 +1044,10 @@ function Pitch2DLiteView({ ball, telemetry, progress, notice }) {
             x="220"
             y="160"
             textAnchor="middle"
-            fill="#f8fafc"
+            fill="#F3E5AB"
             fontSize="13"
             fontWeight="700"
-            opacity="0.88"
+            opacity="0.94"
           >
             Awaiting First Delivery
           </text>
@@ -1123,7 +1123,7 @@ export default function Pitch3DCanvas({
           spread: 76,
           startVelocity: 40,
           origin: { x: 0.35, y: 0.45 },
-          colors: ["#ef4444", "#f59e0b", "#fca5a5", "#fde68a"],
+          colors: ["#ef4444", "#9D7215", "#F3E5AB", "#fca5a5"],
         });
       } else if (batRuns === 6) {
         confetti({
@@ -1131,14 +1131,14 @@ export default function Pitch3DCanvas({
           angle: 60,
           spread: 62,
           origin: { x: 0.14, y: 0.56 },
-          colors: ["#f59e0b", "#fbbf24", "#10b981", "#f8fafc"],
+          colors: ["#9D7215", "#F3E5AB", "#275912", "#F8F7F2"],
         });
         confetti({
           particleCount: 70,
           angle: 120,
           spread: 62,
           origin: { x: 0.56, y: 0.56 },
-          colors: ["#f59e0b", "#fbbf24", "#10b981", "#f8fafc"],
+          colors: ["#9D7215", "#F3E5AB", "#275912", "#F8F7F2"],
         });
       } else {
         confetti({
@@ -1146,7 +1146,7 @@ export default function Pitch3DCanvas({
           spread: 68,
           startVelocity: 34,
           origin: { x: 0.35, y: 0.52 },
-          colors: ["#f59e0b", "#10b981", "#fde68a"],
+          colors: ["#9D7215", "#F3E5AB", "#275912"],
         });
       }
     },
@@ -1299,7 +1299,7 @@ export default function Pitch3DCanvas({
         <div className="pitch-hud-bottom">
           {activeBall ? (
             <>
-              <span className="mono" style={{ color: "var(--amber)", fontWeight: 700 }}>
+              <span className="mono" style={{ color: "var(--text-cream)", fontWeight: 700 }}>
                 Ov {overLabel}
               </span>
               <span>•</span>

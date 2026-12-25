@@ -1,4 +1,4 @@
-const CACHE_NAME = "krikbuzz-live-v1";
+const CACHE_NAME = "krikbuzz-live-v2";
 const PRECACHE_URLS = ["/", "/manifest.json", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -37,12 +37,17 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static Next.js assets & icons: cache-first with network fallback.
+  // Never intercept Next.js HMR / Turbopack dev endpoints or service worker script itself.
   if (
-    url.pathname.startsWith("/_next/static/") ||
-    url.pathname === "/manifest.json" ||
-    url.pathname === "/icon.svg"
+    url.pathname === "/sw.js" ||
+    url.pathname.startsWith("/_next/webpack-hmr") ||
+    url.pathname.startsWith("/__nextjs")
   ) {
+    return;
+  }
+
+  // Icons & manifest: cache-first with network fallback.
+  if (url.pathname === "/manifest.json" || url.pathname === "/icon.svg") {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;
@@ -58,9 +63,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Navigations and GET /api/matches* snapshots: network-first, fall back to cache (or "/" shell for match routes).
+  // Next.js JS/CSS bundles, navigations, and GET /api/matches* snapshots:
+  // Network-first so SSR HTML and client JS bundles never drift out of sync,
+  // falling back to CacheStorage when offline for full PWA resilience.
   if (
     request.mode === "navigate" ||
+    url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/api/matches")
   ) {
     event.respondWith(

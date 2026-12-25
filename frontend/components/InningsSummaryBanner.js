@@ -13,9 +13,9 @@ export default function InningsSummaryBanner({ summaries, onDismiss }) {
       aria-label="AI Grounded Innings Summary"
       style={{
         marginBottom: "1rem",
-        borderColor: "var(--emerald-border)",
+        borderColor: "var(--bright-nori)",
         background:
-          "radial-gradient(circle at 95% 10%, rgba(16, 185, 129, 0.16), transparent 50%), var(--bg-card)",
+          "radial-gradient(circle at 95% 10%, rgba(39, 89, 18, 0.45), transparent 50%), var(--bg-card)",
       }}
     >
       <div className="card-header" style={{ marginBottom: "0.55rem" }}>

@@ -131,7 +131,7 @@ export default function OverPredictor({
       </div>
 
       <p style={{ margin: "0 0 0.65rem", fontSize: "0.82rem", color: "var(--text-secondary)" }}>
-        Pick total runs before the over starts. Exact hit: <strong style={{ color: "var(--emerald)" }}>+10 pts</strong> • Adjacent bucket: <strong style={{ color: "var(--amber)" }}>+3 pts</strong>.
+        Pick total runs before the over starts. Exact hit: <strong style={{ color: "var(--text-cream)" }}>+10 pts</strong> • Adjacent bucket: <strong style={{ color: "var(--text-cream)" }}>+3 pts</strong>.
       </p>
 
       {upcomingOvers.length > 0 && (
