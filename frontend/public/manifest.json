@@ -1,0 +1,19 @@
+{
+  "name": "Krikbuzz Live — Turf & Floodlights",
+  "short_name": "Krikbuzz Live",
+  "description": "Gully to Stadium live T20 cricket centre with real-time ball stream, over predictions, moderated fan chat, and grounded AI stats.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#171717",
+  "theme_color": "#171717",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
