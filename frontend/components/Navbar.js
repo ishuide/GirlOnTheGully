@@ -42,10 +42,10 @@ export default function Navbar() {
           <Link href="/" className="brand-link" aria-label="Krikbuzz Live Match Lobby">
             <span className="brand-crest" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                <circle cx="12" cy="12" r="9" stroke="#F3E5AB" strokeWidth="2.1" />
+                <circle cx="12" cy="12" r="9" stroke="#FBBF24" strokeWidth="2.1" />
                 <path
                   d="M8.5 6.8C10.8 9.8 10.8 14.2 8.5 17.2M15.5 6.8C13.2 9.8 13.2 14.2 15.5 17.2"
-                  stroke="#9D7215"
+                  stroke="#D9F99D"
                   strokeWidth="1.9"
                   strokeLinecap="round"
                   strokeDasharray="2 2"
@@ -53,13 +53,13 @@ export default function Navbar() {
               </svg>
             </span>
             <span className="brand-title">
-              KRIKBUZZ <span className="brand-accent">LIVE</span>
+              KRIKBUZZ <span className="brand-accent">GULLY LIVE</span>
             </span>
           </Link>
 
           <Link href="/matches/demo" className="nav-live-pill" aria-label="Watch live demo match">
             <span className="pulse-dot" />
-            <span>LIVE • MUM vs BLR</span>
+            <span>MOHALLA LIVE • MUM vs BLR</span>
           </Link>
         </div>
 

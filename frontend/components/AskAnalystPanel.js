@@ -112,7 +112,7 @@ export default function AskAnalystPanel({ matchId }) {
   return (
     <section className="card" aria-label="Ask the Match Grounded AI Analyst">
       <div className="card-header">
-        <h2 className="card-title">Ask the Match AI</h2>
+        <h2 className="card-title">Ask Umpire Uncle AI</h2>
         <span className="badge badge-live">Zero-Hallucination Grounded</span>
       </div>
 

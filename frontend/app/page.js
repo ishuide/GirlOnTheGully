@@ -157,7 +157,7 @@ export default function MatchLobbyPage() {
               <div className="featured-badges">
                 <span className="badge badge-live">
                   <span className="pulse-dot" />
-                  {featuredMatch.status === "live" ? "FEATURED LIVE T20" : "FEATURED MATCH"}
+                  {featuredMatch.status === "live" ? "MOHALLA LIVE • T20" : "FEATURED MATCH"}
                 </span>
                 <span className="featured-venue">
                   {featuredMatch.venue} • {featuredMatch.max_overs} Overs
@@ -195,7 +195,7 @@ export default function MatchLobbyPage() {
                   href={`/matches/${encodeURIComponent(featuredMatch.id)}`}
                   className="btn btn-amber featured-cta-btn"
                 >
-                  Enter Live Match Centre →
+                  Enter 3D Gully Adda →
                 </Link>
               </div>
             </div>
@@ -207,7 +207,7 @@ export default function MatchLobbyPage() {
       <section className="fixtures-section" aria-label="Match Fixtures">
         <div className="lobby-toolbar">
           <div className="lobby-heading">
-            <h2 className="lobby-title">Fixtures &amp; Live Schedule</h2>
+            <h2 className="lobby-title">Mohalla Match Adda • Fixtures</h2>
             <span className="lobby-count mono">{liveCount} LIVE</span>
           </div>
 

@@ -5,9 +5,9 @@ import { submitPrediction } from "../lib/api";
 import { useAuth } from "./AuthContext";
 
 const BUCKET_OPTIONS = [
-  { id: "0-5", label: "0–5 Runs", hint: "Tight bowling over" },
-  { id: "6-10", label: "6–10 Runs", hint: "Steady rotation" },
-  { id: "11+", label: "11+ Runs", hint: "Big boundary over" },
+  { id: "0-5", label: "0–5 Runs", hint: "Tight gully over" },
+  { id: "6-10", label: "6–10 Runs", hint: "Tap & run rotation" },
+  { id: "11+", label: "11+ Runs", hint: "Chhakka over!" },
 ];
 
 export default function OverPredictor({
@@ -120,7 +120,7 @@ export default function OverPredictor({
   return (
     <section className="card" aria-label="Over Runs Predictor">
       <div className="card-header">
-        <h2 className="card-title">Over Runs Predictor</h2>
+        <h2 className="card-title">Agla Over Bol! • Over Predictor</h2>
         <span className={`badge ${isLocked ? "badge-crimson" : "badge-live"}`}>
           {allOversLocked
             ? "Innings Overs Complete"

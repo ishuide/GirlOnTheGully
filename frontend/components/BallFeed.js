@@ -24,7 +24,7 @@ export default function BallFeed({ balls, loading, activeSeq = null, onSelectBal
     <section className="card" aria-label="Live Ball-by-Ball Commentary">
       <div className="card-header">
         <h2 className="card-title">
-          <span>Ball-by-Ball Stream</span>
+          <span>Gully Ball-by-Ball</span>
           <span className="badge badge-slate mono">{reversed.length}</span>
         </h2>
 

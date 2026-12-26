@@ -35,8 +35,13 @@ export function buildMatchWsUrl(matchId, since = -1) {
   }
 
   if (typeof window !== "undefined") {
-    const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    return `${wsProto}//${window.location.host}/ws?${qs}`;
+    const { protocol, hostname, port, host } = window.location;
+    const wsProto = protocol === "https:" ? "wss:" : "ws:";
+    // In local standalone `next dev` on port 3000, connect WS directly to FastAPI on port 8000.
+    if ((hostname === "localhost" || hostname === "127.0.0.1") && port === "3000") {
+      return `ws://127.0.0.1:8000/ws?${qs}`;
+    }
+    return `${wsProto}//${host}/ws?${qs}`;
   }
 
   return `ws://127.0.0.1:8000/ws?${qs}`;
@@ -120,7 +125,14 @@ export async function apiFetch(path, options = {}) {
     }
   } else {
     const text = await response.text().catch(() => "");
-    data = text ? { detail: text } : null;
+    const isHtml = /^\s*<!doctype\s+html|^\s*<html/i.test(text);
+    data = text
+      ? {
+          detail: isHtml
+            ? `Backend API returned HTTP ${response.status}. Make sure the FastAPI server is running on port 8000.`
+            : text.slice(0, 240),
+        }
+      : null;
   }
 
   if (!response.ok) {

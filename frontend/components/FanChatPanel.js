@@ -61,7 +61,7 @@ export default function FanChatPanel({ matchId, messages, loading, onMessagePost
   return (
     <section className="card" aria-label="Live Fan Dugout Chat">
       <div className="card-header">
-        <h2 className="card-title">Chai &amp; Dugout Chat</h2>
+        <h2 className="card-title">Tapri Pe Charcha • Live Chat</h2>
         <span className="badge badge-slate">5 msgs / 10s • AI Moderated</span>
       </div>
 

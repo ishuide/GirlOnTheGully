@@ -9,7 +9,7 @@ export default function LeaderboardPanel({ leaderboard, loading }) {
   return (
     <section className="card" aria-label="Match Prediction Leaderboard">
       <div className="card-header">
-        <h2 className="card-title">Dugout Leaderboard</h2>
+        <h2 className="card-title">Gully Champions</h2>
         <span className="badge badge-amber">{rows.length} Fans</span>
       </div>
 

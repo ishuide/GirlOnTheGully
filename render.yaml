@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: krikbuzz-live-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: STORE
+        value: sqlite
+      - key: DEMO_SIM_INTERVAL_SECONDS
+        value: "2.5"
+      - key: DISABLE_DEMO_LOOP
+        value: "0"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false

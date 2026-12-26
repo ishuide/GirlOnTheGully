@@ -1,13 +1,13 @@
 {
-  "name": "Krikbuzz Live — Turf & Floodlights",
+  "name": "Krikbuzz Live — Mohalla & Gully Cricket",
   "short_name": "Krikbuzz Live",
-  "description": "Gully to Stadium live T20 cricket centre with real-time ball stream, over predictions, moderated fan chat, and grounded AI stats.",
+  "description": "Indian gully cricket live match centre with 3D mohalla lane, real-time ball stream, over predictions, tapri chat, and grounded AI stats.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#171717",
-  "theme_color": "#171717",
+  "background_color": "#141210",
+  "theme_color": "#141210",
   "icons": [
     {
       "src": "/icon.svg",

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { formatBallChip, isLegalDelivery } from "../lib/scoreboard";
+import RollingNumber from "./RollingNumber";
 
 export default function ScoreboardHeader({
   match,
@@ -27,7 +28,11 @@ export default function ScoreboardHeader({
       ? Math.max(0, Number(scoreboard.target) - Number(scoreboard.runs))
       : null;
 
-  function renderConnectionBadge() {
+  const formattedCacheTime = cachedAt
+    ? new Date(cachedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : "";
+
+  function renderConnectionPill() {
     if (connectionState === "live") {
       return (
         <span className="badge badge-live" role="status">
@@ -53,8 +58,17 @@ export default function ScoreboardHeader({
     }
     if (connectionState === "offline") {
       return (
-        <span className="badge badge-crimson" role="status">
-          OFFLINE • #{lastSeq}
+        <span
+          className="badge badge-offline-pill"
+          role="status"
+          title={
+            formattedCacheTime
+              ? `Offline PWA cache saved at ${formattedCacheTime}. Live updates resume when online.`
+              : "Offline PWA cache active. Live updates resume when online."
+          }
+        >
+          <span className="offline-dot" />
+          OFFLINE{formattedCacheTime ? ` • ${formattedCacheTime}` : ""}
         </span>
       );
     }
@@ -68,7 +82,7 @@ export default function ScoreboardHeader({
   return (
     <section className="scoreboard-sticky" aria-label="Live Match Scoreboard">
       <div className="scoreboard-strip">
-        {/* Top Row: Back link, match context, live connection & alerts */}
+        {/* Compact Top Row: Back link, innings, compact connection/offline pill & alerts */}
         <div className="scoreboard-top">
           <div className="scoreboard-meta-left">
             <Link href="/" className="btn btn-ghost btn-sm scoreboard-back-btn">
@@ -87,7 +101,7 @@ export default function ScoreboardHeader({
                 {liveSeq != null && liveSeq > lastSeq ? ` (LIVE #${liveSeq})` : ""}
               </span>
             )}
-            {renderConnectionBadge()}
+            {renderConnectionPill()}
             <button
               type="button"
               onClick={onToggleWicketAlerts}
@@ -111,15 +125,7 @@ export default function ScoreboardHeader({
           </div>
         </div>
 
-        {connectionState === "offline" && cachedAt && (
-          <div className="alert alert-amber" style={{ marginBottom: "0.65rem" }} role="status">
-            <span>
-              Offline cached scorecard (saved {new Date(cachedAt).toLocaleTimeString()}). Live updates resume when online.
-            </span>
-          </div>
-        )}
-
-        {/* Main Broadcast Row: Teams + Scoreline + Stats + Current Over 6-Ball Chips */}
+        {/* Main Broadcast Row: Teams + Rolling Scoreline + Rolling Overs/CRR + 6-Ball Chips */}
         <div className="scoreboard-main-bar" aria-live="polite" aria-atomic="true">
           <div className="scoreboard-score-block">
             <div className="team-tag-row">
@@ -136,14 +142,14 @@ export default function ScoreboardHeader({
             </div>
 
             <div className="scoreboard-digits-row">
-              <span className="runs-hero tabular-nums">
-                {scoreboard.runs}/{scoreboard.wickets}
+              <span className="runs-hero">
+                <RollingNumber value={`${scoreboard.runs}/${scoreboard.wickets}`} />
               </span>
               <span className="score-overs mono">
-                {scoreboard.overs} / {match?.max_overs || 20} ov
+                <RollingNumber value={scoreboard.overs} /> / {match?.max_overs || 20} ov
               </span>
               <span className="scoreboard-crr mono">
-                CRR {Number(scoreboard.run_rate || 0).toFixed(2)}
+                CRR <RollingNumber value={Number(scoreboard.run_rate || 0).toFixed(2)} />
               </span>
             </div>
           </div>
