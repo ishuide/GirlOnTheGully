@@ -130,12 +130,20 @@ export async function apiFetch(path, options = {}) {
     const isProxyDown =
       (response.status === 500 || response.status === 502 || response.status === 503) &&
       (isHtml || trimmed === "Internal Server Error" || trimmed === "Bad Gateway" || trimmed === "");
+    const isLocalHost =
+      typeof window !== "undefined" &&
+      (window.location.hostname === "localhost" ||
+        window.location.hostname === "127.0.0.1");
     data = trimmed || isProxyDown
       ? {
           detail: isProxyDown
-            ? "Live FastAPI backend (127.0.0.1:8000) is offline — start the backend server to stream live deliveries."
+            ? isLocalHost
+              ? "Live FastAPI backend (127.0.0.1:8000) is offline — start the backend server to stream live deliveries."
+              : `Backend API returned HTTP ${response.status}. Please try again shortly or check the server logs.`
             : isHtml
-            ? `Backend API returned HTTP ${response.status}. Ensure the FastAPI server is running on port 8000.`
+            ? isLocalHost
+              ? `Backend API returned HTTP ${response.status}. Ensure the FastAPI server is running on port 8000.`
+              : `Backend API returned HTTP ${response.status}.`
             : trimmed.slice(0, 240),
         }
       : null;

@@ -6,12 +6,10 @@ A mobile-first, real-time **Indian Gully Cricket** live match centre built with 
 
 ## Live Deployment & Repository Links
 
-- **Frontend (Vercel):** `<YOUR_VERCEL_URL>` *(set `NEXT_PUBLIC_API_BASE` and `NEXT_PUBLIC_WS_URL` in Vercel Project Settings — see [Deployment](#deployment) below)*
-- **Backend API & WebSockets (Render / Railway / Fly.io):** `<YOUR_BACKEND_URL>` *(deploy using [`backend/Dockerfile`](backend/Dockerfile) or [`render.yaml`](render.yaml))*
+- **Frontend (Vercel):** [girlonthegully-sdrs.vercel.app](https://girlonthegully-sdrs.vercel.app/)
+- **Backend API (Vercel Services):** [girlonthegully-sdrs.vercel.app/api/health](https://girlonthegully-sdrs.vercel.app/api/health) *(for always-on WebSockets + durable SQLite/Postgres, deploy `backend/` with [`backend/Dockerfile`](backend/Dockerfile) or [`render.yaml`](render.yaml) and set `NEXT_PUBLIC_API_BASE` / `NEXT_PUBLIC_WS_URL`)*
 - **Repository:** [github.com/ishuide/GirlOnTheGully](https://github.com/ishuide/GirlOnTheGully)
-- **Active Branch / PR:** `feat/krikbuzz-base` ([PR #1](https://github.com/ishuide/GirlOnTheGully/pull/1))
-
-> **Note:** No Vercel project metadata (`.vercel/project.json`) or Vercel CLI session was found locally, so replace `<YOUR_VERCEL_URL>` and `<YOUR_BACKEND_URL>` once deployed.
+- **Active Branch / PR:** `main` ([PR #1](https://github.com/ishuide/GirlOnTheGully/pull/1) merged)
 
 ---
 

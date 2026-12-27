@@ -75,7 +75,10 @@ def _store_kind() -> str:
     if store in {"aurora", "sqlite"}:
         return store
 
-    if os.environ.get("VERCEL_ENV") in {"production", "preview"}:
+    if (
+        os.environ.get("VERCEL_ENV") in {"production", "preview"}
+        and os.environ.get("PGHOST", "").strip()
+    ):
         return "aurora"
 
     return "sqlite"
@@ -209,7 +212,10 @@ class DuplicatePredictionError(Exception):
 
 class SQLiteStore:
     def __init__(self) -> None:
-        default_path = Path(__file__).resolve().parent / ".data" / "krikbuzz-live.sqlite3"
+        if os.environ.get("VERCEL"):
+            default_path = Path("/tmp") / "krikbuzz-live.sqlite3"
+        else:
+            default_path = Path(__file__).resolve().parent / ".data" / "krikbuzz-live.sqlite3"
         env_path = os.environ.get("SQLITE_PATH", "").strip()
         self.path = Path(env_path) if env_path else default_path
         self.connection: aiosqlite.Connection | None = None
