@@ -21,14 +21,6 @@
           "source": "/api/:path(.*)?",
           "destination": "/:path"
         }
-      ],
-      "bindings": [
-        {
-          "type": "service",
-          "service": "frontend",
-          "format": "url",
-          "env": "FRONTEND_URL"
-        }
       ]
     }
   },
