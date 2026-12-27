@@ -473,3 +473,40 @@ async def test_innings_summary_emits_three_grounded_highlights(
         assert "24/0" in summary["highlights"][0]
         assert "R. Gaikwad" in summary["highlights"][1]
         assert "24" in summary["highlights"][1]
+
+
+@pytest.mark.asyncio
+async def test_llm_hallucination_guardrail_rejects_invented_numbers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import match_analytics
+
+    async def _fake_hallucinating_llm(
+        _sys: str,
+        _user: str,
+        timeout: float = 3.5,
+    ) -> str:
+        return "Y. Jaiswal smashed 99 runs off 12 balls with a strike rate of 825.0!"
+
+    monkeypatch.setattr(match_analytics, "has_llm_credentials", lambda: True)
+    monkeypatch.setattr(match_analytics, "generate_llm_text", _fake_hallucinating_llm)
+
+    facts = {"batter": "Y. Jaiswal", "runs": 16, "balls_faced": 4, "strike_rate": 400.0}
+    det = "Top scorer is Y. Jaiswal with 16 run(s) off 4 ball(s) (SR: 400.0)."
+    result = await match_analytics._maybe_phrase_with_llm("Who is top scorer?", facts, det)
+    # Guardrail must reject the hallucinated numbers (99, 12, 825.0) and return det.
+    assert result == det
+
+
+@pytest.mark.asyncio
+async def test_moderation_blocks_obfuscated_abuse_and_allows_banter() -> None:
+    from moderation import moderate_chat_message
+
+    allowed_ok, reason_ok = await moderate_chat_message("What a killer yorker, destroyed the stumps!")
+    assert allowed_ok is True
+    assert reason_ok is None
+
+    for bad_msg in ("f*ck this umpire", "you are an @sshole", "chutiya bowler"):
+        allowed, reason = await moderate_chat_message(bad_msg)
+        assert allowed is False, f"Expected moderation block for: {bad_msg}"
+        assert reason

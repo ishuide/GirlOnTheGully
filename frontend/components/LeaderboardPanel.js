@@ -64,11 +64,11 @@ export default function LeaderboardPanel({ leaderboard, loading }) {
                     <td className="mono">{entry.exact_hits}</td>
                     <td className="mono">{entry.adjacent_hits}</td>
                     <td
-                      className="mono"
+                      className="tabular-nums"
                       style={{
                         textAlign: "right",
-                        fontWeight: 800,
-                        color: "var(--text-cream)",
+                        fontWeight: 700,
+                        color: "var(--forest)",
                       }}
                     >
                       {entry.total_points}

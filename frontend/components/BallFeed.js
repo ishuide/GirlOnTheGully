@@ -24,8 +24,8 @@ export default function BallFeed({ balls, loading, activeSeq = null, onSelectBal
     <section className="card" aria-label="Live Ball-by-Ball Commentary">
       <div className="card-header">
         <h2 className="card-title">
-          <span>Gully Ball-by-Ball</span>
-          <span className="badge badge-slate mono">{reversed.length}</span>
+          <span>Ball-by-Ball Commentary</span>
+          <span className="badge badge-slate tabular-nums">{reversed.length}</span>
         </h2>
 
         <div className="pill-tabs" role="group" aria-label="Commentary style toggle">
@@ -94,33 +94,31 @@ export default function BallFeed({ balls, loading, activeSeq = null, onSelectBal
 
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="feed-meta">
-                    <span className="mono" style={{ color: "var(--text-secondary)", fontWeight: 700 }}>
+                    <span className="tabular-nums" style={{ color: "var(--forest)", fontWeight: 600 }}>
                       Ov {overLabel}
                     </span>
                     <span>•</span>
                     <span>
                       {ball.bowler} to <strong>{ball.batter}</strong>
                     </span>
-                    <span>•</span>
-                    <span className="mono">seq #{ball.seq}</span>
                     {hasTelemetry && (
-                      <span
-                        className="badge badge-slate mono"
-                        style={{ fontSize: "0.63rem", padding: "0.08rem 0.42rem" }}
-                      >
-                        {ball.speed_kmh.toFixed(1)} km/h
-                        {ball.delivery_type ? ` • ${ball.delivery_type}` : ""}
-                      </span>
+                      <>
+                        <span>•</span>
+                        <span className="tabular-nums" style={{ color: "var(--brass-dark)", fontWeight: 600 }}>
+                          {ball.speed_kmh.toFixed(1)} km/h
+                          {ball.delivery_type ? ` ${ball.delivery_type}` : ""}
+                        </span>
+                      </>
                     )}
                     {ball.ai_enriched && (
                       <span
                         className="badge badge-amber"
                         style={{
-                          fontSize: "0.63rem",
-                          padding: "0.08rem 0.42rem",
+                          fontSize: "0.62rem",
+                          padding: "0.06rem 0.42rem",
                         }}
                       >
-                        AI Grounded
+                        AI
                       </span>
                     )}
                     {tone === "banter" && (

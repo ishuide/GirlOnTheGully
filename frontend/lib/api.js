@@ -125,12 +125,18 @@ export async function apiFetch(path, options = {}) {
     }
   } else {
     const text = await response.text().catch(() => "");
-    const isHtml = /^\s*<!doctype\s+html|^\s*<html/i.test(text);
-    data = text
+    const trimmed = text.trim();
+    const isHtml = /^<!doctype\s+html|^<html/i.test(trimmed);
+    const isProxyDown =
+      (response.status === 500 || response.status === 502 || response.status === 503) &&
+      (isHtml || trimmed === "Internal Server Error" || trimmed === "Bad Gateway" || trimmed === "");
+    data = trimmed || isProxyDown
       ? {
-          detail: isHtml
-            ? `Backend API returned HTTP ${response.status}. Make sure the FastAPI server is running on port 8000.`
-            : text.slice(0, 240),
+          detail: isProxyDown
+            ? "Live FastAPI backend (127.0.0.1:8000) is offline — start the backend server to stream live deliveries."
+            : isHtml
+            ? `Backend API returned HTTP ${response.status}. Ensure the FastAPI server is running on port 8000.`
+            : trimmed.slice(0, 240),
         }
       : null;
   }

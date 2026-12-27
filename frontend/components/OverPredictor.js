@@ -45,12 +45,14 @@ export default function OverPredictor({
     }
   }, [matchId, user?.id]);
 
-  // Advance selectedOver automatically whenever the previously selected over locks.
+  // Advance selectedOver when the previous over locks, or reset on innings rollover.
   useEffect(() => {
     if (selectedOver <= lastStartedOver && nextOpenOver <= maxOvers) {
       setSelectedOver(nextOpenOver);
+    } else if (lastStartedOver === 0 && selectedOver > nextOpenOver) {
+      setSelectedOver(nextOpenOver);
     }
-  }, [lastStartedOver, nextOpenOver, maxOvers, selectedOver]);
+  }, [currentInnings, lastStartedOver, nextOpenOver, maxOvers, selectedOver]);
 
   const pickKey = `${currentInnings}:${selectedOver}`;
   const existingPick = picks[pickKey] || null;
@@ -120,7 +122,7 @@ export default function OverPredictor({
   return (
     <section className="card" aria-label="Over Runs Predictor">
       <div className="card-header">
-        <h2 className="card-title">Agla Over Bol! • Over Predictor</h2>
+        <h2 className="card-title">Over Predictor</h2>
         <span className={`badge ${isLocked ? "badge-crimson" : "badge-live"}`}>
           {allOversLocked
             ? "Innings Overs Complete"
@@ -130,8 +132,8 @@ export default function OverPredictor({
         </span>
       </div>
 
-      <p style={{ margin: "0 0 0.65rem", fontSize: "0.82rem", color: "var(--text-secondary)" }}>
-        Pick total runs before the over starts. Exact hit: <strong style={{ color: "var(--text-cream)" }}>+10 pts</strong> • Adjacent bucket: <strong style={{ color: "var(--text-cream)" }}>+3 pts</strong>.
+      <p style={{ margin: "0 0 0.65rem", fontSize: "0.84rem", color: "var(--text-secondary)" }}>
+        Pick total runs before the over starts. Exact hit: <strong style={{ color: "var(--forest)" }}>+10 pts</strong> • Adjacent bucket: <strong style={{ color: "var(--brass-dark)" }}>+3 pts</strong>.
       </p>
 
       {upcomingOvers.length > 0 && (

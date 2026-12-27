@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { askTheMatch } from "../lib/api";
 
 const QUICK_PROMPTS = [
@@ -14,28 +14,8 @@ const QUICK_PROMPTS = [
 export default function AskAnalystPanel({ matchId }) {
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
-  const [listening, setListening] = useState(false);
-  const [voiceSupported, setVoiceSupported] = useState(false);
   const [error, setError] = useState("");
   const [qaHistory, setQaHistory] = useState([]);
-  const recognitionRef = useRef(null);
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const SpeechRec =
-        window.SpeechRecognition || window.webkitSpeechRecognition;
-      setVoiceSupported(Boolean(SpeechRec));
-    }
-    return () => {
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.abort();
-        } catch {
-          // Ignore cleanup errors.
-        }
-      }
-    };
-  }, []);
 
   async function submitQuestion(rawQuestion) {
     const trimmed = rawQuestion.trim();
@@ -53,59 +33,6 @@ export default function AskAnalystPanel({ matchId }) {
       setError(err?.message || "Unable to reach Ask the Match analyst.");
     } finally {
       setAsking(false);
-    }
-  }
-
-  function handleVoiceToggle() {
-    if (typeof window === "undefined") return;
-    const SpeechRec =
-      window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRec) {
-      setError("Voice input is not supported in this browser (try Chrome or Edge).");
-      return;
-    }
-
-    if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setListening(false);
-      return;
-    }
-
-    setError("");
-    const recognition = new SpeechRec();
-    recognition.lang = "en-US";
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-    recognitionRef.current = recognition;
-
-    recognition.onstart = () => {
-      setListening(true);
-    };
-
-    recognition.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript?.trim() || "";
-      if (transcript) {
-        setQuestion(transcript);
-        submitQuestion(transcript);
-      }
-    };
-
-    recognition.onerror = (event) => {
-      setListening(false);
-      if (event.error !== "aborted") {
-        setError(`Voice capture error: ${event.error}`);
-      }
-    };
-
-    recognition.onend = () => {
-      setListening(false);
-    };
-
-    try {
-      recognition.start();
-    } catch {
-      setListening(false);
-      setError("Could not start microphone capture.");
     }
   }
 
@@ -146,29 +73,10 @@ export default function AskAnalystPanel({ matchId }) {
           maxLength={500}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder={
-            listening
-              ? "Listening… speak your cricket question"
-              : "Ask about score, top batter, bowler, overs…"
-          }
+          placeholder="Ask about score, top batter, bowler, overs…"
           className="text-input"
           disabled={asking}
         />
-
-        <button
-          type="button"
-          onClick={handleVoiceToggle}
-          className={`btn mic-btn ${listening ? "listening" : ""}`}
-          aria-pressed={listening}
-          aria-label={listening ? "Stop voice input" : "Voice Ask the Match"}
-          title={
-            voiceSupported
-              ? "Speak a question using Web Speech API"
-              : "Voice recognition requires Chrome/Edge/Safari"
-          }
-        >
-          🎤
-        </button>
 
         <button
           type="submit"

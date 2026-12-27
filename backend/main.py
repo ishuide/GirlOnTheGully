@@ -252,7 +252,7 @@ async def create_match_prediction(
         )
     if request.over > int(match["max_overs"]):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Over must be between 1 and {match['max_overs']}",
         )
 
@@ -347,7 +347,7 @@ async def post_match_chat(
     is_clean, reason = await moderate_chat_message(request.text)
     if not is_clean:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Message rejected by moderation: {reason}",
         )
 

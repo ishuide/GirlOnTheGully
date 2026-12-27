@@ -33,8 +33,8 @@ export default function AdminSimulatorBar({ matchId, onSimulated }) {
       style={{
         marginBottom: "1rem",
         padding: "0.85rem 1.05rem",
-        borderColor: "var(--rat-brown)",
-        background: "linear-gradient(90deg, rgba(157, 114, 21, 0.2), var(--bg-card))",
+        borderColor: "var(--brass-border)",
+        background: "var(--brass-soft)",
       }}
     >
       <div

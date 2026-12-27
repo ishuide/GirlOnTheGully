@@ -475,6 +475,48 @@ async def generate_innings_summary(
 
     highlights = [h1, h2, h3]
 
+    if has_llm_credentials():
+        facts = {
+            "innings": innings,
+            "batting_team": sc["batting_team"],
+            "runs": sc["runs"],
+            "wickets": sc["wickets"],
+            "overs": sc["overs"],
+            "run_rate": sc["run_rate"],
+            "fours": fours,
+            "sixes": sixes,
+            "top_batter": top_batter,
+            "top_bowler": top_bowler,
+            "biggest_over": {"over": biggest_over[0], "runs": biggest_over[1]},
+        }
+        system_prompt = (
+            "You are a crisp cricket analyst. Rewrite the 3 provided innings highlights "
+            "as a JSON array of EXACTLY 3 concise strings. Use ONLY numbers that appear "
+            "in the JSON facts; never invent or calculate new numbers."
+        )
+        raw = await generate_llm_text(
+            system_prompt,
+            json.dumps({"facts": facts, "highlights": highlights}),
+            timeout=3.5,
+        )
+        if raw:
+            try:
+                match_arr = re.search(r"\[.*\]", raw, re.DOTALL)
+                parsed = json.loads(match_arr.group(0) if match_arr else raw)
+                if (
+                    isinstance(parsed, list)
+                    and len(parsed) == 3
+                    and all(isinstance(item, str) and item.strip() for item in parsed)
+                ):
+                    allowed_numbers = _numbers_in_text(json.dumps(facts)) | _numbers_in_text(
+                        " ".join(highlights)
+                    )
+                    candidate = [item.strip() for item in parsed]
+                    if _numbers_in_text(" ".join(candidate)).issubset(allowed_numbers):
+                        highlights = candidate
+            except Exception:
+                pass
+
     return {
         "type": "innings_summary",
         "match_id": match["id"],

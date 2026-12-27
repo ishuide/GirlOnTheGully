@@ -147,14 +147,14 @@ export function resolveBallTelemetry(ball) {
 }
 
 function getOutcomeColor(ball) {
-  if (!ball) return "#d6c7b2";
-  if (ball.is_wicket) return "#ef4444";
+  if (!ball) return "#627368";
+  if (ball.is_wicket) return "#b84a27";
   const batRuns = Number(ball.runs_off_bat || 0);
-  if (batRuns === 6) return "#fde047";
-  if (batRuns === 4 || ball.is_boundary) return "#f59e0b";
-  if (ball.extra_type === "wide" || ball.extra_type === "no_ball") return "#fbbf24";
-  if (Number(ball.runs || 0) > 0) return "#4ade80";
-  return "#d6c7b2";
+  if (batRuns === 6) return "#c48318";
+  if (batRuns === 4 || ball.is_boundary) return "#c48318";
+  if (ball.extra_type === "wide" || ball.extra_type === "no_ball") return "#9b6610";
+  if (Number(ball.runs || 0) > 0) return "#183526";
+  return "#627368";
 }
 
 function getDeliveryLabel(ball) {
@@ -1218,28 +1218,28 @@ function GullyStreetAndChalkCreases() {
     <group>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]} receiveShadow>
         <planeGeometry args={[120, 120]} />
-        <meshStandardMaterial color="#141210" roughness={0.96} />
+        <meshStandardMaterial color="#e5dccb" roughness={0.96} />
       </mesh>
 
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} receiveShadow>
         <planeGeometry args={[21.4, 34]} />
-        <meshStandardMaterial color="#272420" roughness={0.95} />
+        <meshStandardMaterial color="#cfc5b2" roughness={0.95} />
       </mesh>
 
       {[-9.6, 9.6].map((x) => (
         <mesh key={x} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.005, 0]}>
           <planeGeometry args={[1.6, 32]} />
-          <meshStandardMaterial color="#362e26" roughness={0.98} />
+          <meshStandardMaterial color="#c4b59c" roughness={0.98} />
         </mesh>
       ))}
 
       <mesh position={[0, 0.025, 0]} receiveShadow>
         <boxGeometry args={[3.4, 0.05, 22.6]} />
-        <meshStandardMaterial color="#463e36" roughness={0.96} />
+        <meshStandardMaterial color="#c8ae85" roughness={0.95} />
       </mesh>
       <mesh position={[0, 0.052, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[1.8, 19.6]} />
-        <meshStandardMaterial color="#574b40" roughness={0.98} />
+        <meshStandardMaterial color="#d4bc96" roughness={0.96} />
       </mesh>
 
       {[-1, 1].map((dir) => {
@@ -1609,19 +1609,18 @@ function Pitch3DScene({
 
   return (
     <>
-      <color attach="background" args={["#141210"]} />
-      <fog attach="fog" args={["#141210", 30, 68]} />
+      <color attach="background" args={["#e8e0cf"]} />
+      <fog attach="fog" args={["#e8e0cf", 34, 78]} />
 
-      <ambientLight intensity={0.56} color="#fef3c7" />
+      <ambientLight intensity={0.78} color="#fffdf7" />
       <directionalLight
-        position={[10, 20, -10]}
-        intensity={1.32}
-        color="#fffbeb"
+        position={[14, 24, -12]}
+        intensity={1.55}
+        color="#fff9eb"
         castShadow
       />
-      {/* Warm rim backlight */}
-      <directionalLight position={[-12, 13, 15]} intensity={0.72} color="#f59e0b" />
-      <pointLight position={[0, 8.5, 2]} intensity={1.6} color="#fde68a" distance={28} />
+      <directionalLight position={[-12, 14, 15]} intensity={0.55} color="#f5e3c3" />
+      <hemisphereLight args={["#f7f2e7", "#b8a88d", 0.55]} />
 
       <GullyStreetAndChalkCreases />
       <MohallaBuildings />
@@ -1722,22 +1721,22 @@ function Pitch2DLiteView({ ball, telemetry, progress, notice }) {
       aria-label="2D Indian gully cricket lane visualization"
     >
       <svg viewBox="0 0 440 310" className="pitch-2d-svg">
-        <rect width="440" height="310" fill="#141210" />
-        <rect x="8" y="14" width="68" height="90" rx="4" fill="#7c4727" stroke="#d6b588" strokeWidth="1.5" />
-        <rect x="8" y="114" width="68" height="92" rx="4" fill="#2d5552" stroke="#c99c61" strokeWidth="1.5" />
-        <rect x="8" y="216" width="68" height="80" rx="4" fill="#8a402c" stroke="#e7cfa8" strokeWidth="1.5" />
+        <rect width="440" height="310" fill="#ede6d6" />
+        <rect x="8" y="14" width="68" height="90" rx="4" fill="#c98562" stroke="#faf7f0" strokeWidth="1.5" />
+        <rect x="8" y="114" width="68" height="92" rx="4" fill="#3a6650" stroke="#faf7f0" strokeWidth="1.5" />
+        <rect x="8" y="216" width="68" height="80" rx="4" fill="#b84a27" stroke="#faf7f0" strokeWidth="1.5" />
 
-        <rect x="364" y="14" width="68" height="95" rx="4" fill="#8c572a" stroke="#e5c899" strokeWidth="1.5" />
-        <rect x="364" y="119" width="68" height="85" rx="4" fill="#6b3828" stroke="#d6b588" strokeWidth="1.5" />
-        <rect x="364" y="214" width="68" height="82" rx="4" fill="#34515c" stroke="#e0c497" strokeWidth="1.5" />
+        <rect x="364" y="14" width="68" height="95" rx="4" fill="#c49450" stroke="#faf7f0" strokeWidth="1.5" />
+        <rect x="364" y="119" width="68" height="85" rx="4" fill="#b87654" stroke="#faf7f0" strokeWidth="1.5" />
+        <rect x="364" y="214" width="68" height="82" rx="4" fill="#466957" stroke="#faf7f0" strokeWidth="1.5" />
 
-        <rect x="84" y="10" width="272" height="290" rx="6" fill="#272420" stroke="#594a3c" strokeWidth="2" />
-        <rect x="192" y="64" width="56" height="182" rx="3" fill="#463e36" stroke="#786858" strokeWidth="1" />
-        <line x1="190" y1="84" x2="250" y2="84" stroke="#faf8f5" strokeWidth="2" strokeDasharray="4 2" />
-        <line x1="190" y1="226" x2="250" y2="226" stroke="#faf8f5" strokeWidth="2" strokeDasharray="4 2" />
+        <rect x="84" y="10" width="272" height="290" rx="6" fill="#dfd5c3" stroke="#b9ab94" strokeWidth="2" />
+        <rect x="192" y="64" width="56" height="182" rx="3" fill="#ccb186" stroke="#a68a5f" strokeWidth="1" />
+        <line x1="190" y1="84" x2="250" y2="84" stroke="#ffffff" strokeWidth="2.2" strokeDasharray="4 2" />
+        <line x1="190" y1="226" x2="250" y2="226" stroke="#ffffff" strokeWidth="2.2" strokeDasharray="4 2" />
 
         {[-6, 0, 6].map((dx) => (
-          <circle key={`bs-${dx}`} cx={220 + dx} cy={74} r="2.3" fill="#f5deb3" />
+          <circle key={`bs-${dx}`} cx={220 + dx} cy={74} r="2.3" fill="#183526" />
         ))}
 
         {[-6, 0, 6].map((dx, i) => (
@@ -1746,7 +1745,7 @@ function Pitch2DLiteView({ ball, telemetry, progress, notice }) {
             cx={220 + dx + scatter * (i - 1) * 16}
             cy={237 + scatter * (i === 1 ? 16 : 8)}
             r={scatter > 0 ? 3 : 2.4}
-            fill={scatter > 0 ? "#ef4444" : "#f5deb3"}
+            fill={scatter > 0 ? "#b84a27" : "#183526"}
           />
         ))}
 
@@ -1756,16 +1755,16 @@ function Pitch2DLiteView({ ball, telemetry, progress, notice }) {
               points={fullPts}
               fill="none"
               stroke={outcomeColor}
-              strokeWidth="2.5"
+              strokeWidth="2.6"
               strokeDasharray="6 4"
-              strokeOpacity="0.92"
+              strokeOpacity="0.95"
             />
             <circle
               cx={toSvgX(telemetry.bounce_x)}
               cy={toSvgY(telemetry.bounce_z)}
               r="7"
               fill={outcomeColor}
-              fillOpacity="0.32"
+              fillOpacity="0.28"
               stroke={outcomeColor}
               strokeWidth="1.8"
             />
@@ -1773,9 +1772,9 @@ function Pitch2DLiteView({ ball, telemetry, progress, notice }) {
               cx={toSvgX(bx)}
               cy={toSvgY(bz)}
               r={clamp(5.2 + by * 0.45, 5, 9)}
-              fill="#d9f99d"
-              stroke={outcomeColor}
-              strokeWidth="2.5"
+              fill="#b84a27"
+              stroke="#ffffff"
+              strokeWidth="2"
             />
           </>
         ) : (
@@ -1783,9 +1782,9 @@ function Pitch2DLiteView({ ball, telemetry, progress, notice }) {
             x="220"
             y="158"
             textAnchor="middle"
-            fill="#fbbf24"
+            fill="#183526"
             fontSize="13"
-            fontWeight="800"
+            fontWeight="700"
           >
             Awaiting First Delivery
           </text>
@@ -1875,7 +1874,7 @@ export default function Pitch3DCanvas({
           spread: 76,
           startVelocity: 40,
           origin: { x: 0.35, y: 0.45 },
-          colors: ["#ef4444", "#f59e0b", "#fde047", "#fca5a5"],
+          colors: ["#B84A27", "#C48318", "#183526", "#FAF7F0"],
         });
       } else if (batRuns === 6) {
         confetti({
@@ -1883,14 +1882,14 @@ export default function Pitch3DCanvas({
           angle: 60,
           spread: 64,
           origin: { x: 0.14, y: 0.56 },
-          colors: ["#fde047", "#f59e0b", "#22c55e", "#faf8f5"],
+          colors: ["#C48318", "#B84A27", "#183526", "#F2ECE1"],
         });
         confetti({
           particleCount: 72,
           angle: 120,
           spread: 64,
           origin: { x: 0.56, y: 0.56 },
-          colors: ["#fde047", "#f59e0b", "#22c55e", "#faf8f5"],
+          colors: ["#C48318", "#B84A27", "#183526", "#F2ECE1"],
         });
       } else {
         confetti({
@@ -1898,7 +1897,7 @@ export default function Pitch3DCanvas({
           spread: 68,
           startVelocity: 34,
           origin: { x: 0.35, y: 0.52 },
-          colors: ["#fbbf24", "#f59e0b", "#4ade80"],
+          colors: ["#C48318", "#183526", "#B84A27"],
         });
       }
     },
@@ -1996,6 +1995,7 @@ export default function Pitch3DCanvas({
     >
       {/* 3D / 2D Mohalla Lane Viewport */}
       <div className="pitch-viewport">
+        {/* Clean Top Corner Status (No overlapping bottom labels inside canvas) */}
         <div className="pitch-hud-top">
           <div
             style={{
@@ -2012,7 +2012,7 @@ export default function Pitch3DCanvas({
               <>
                 <span className={`badge ${followLive ? "badge-live" : "badge-amber"}`}>
                   <span className="pulse-dot" />
-                  {followLive ? "3D GULLY LIVE" : `REPLAY • seq #${currentScrubSeq}`}
+                  {followLive ? "3D Live" : `Replay #${currentScrubSeq}`}
                 </span>
                 <span
                   className="pitch-outcome-pill"
@@ -2040,11 +2040,11 @@ export default function Pitch3DCanvas({
                 : "Switch between interactive 3D mohalla lane and 2D Lite SVG pitch"
             }
           >
-            {liteMode ? "3D Mohalla" : "2D Lite Mode"}
+            {liteMode ? "3D View" : "2D Lite Mode"}
           </button>
         </div>
 
-        {/* Spring-Eased Dark-Glass Broadcast Event Banner (SIX / FOUR / WICKET / DOT) */}
+        {/* Spring-Eased Broadcast Event Banner (SIX / FOUR / WICKET / DOT) */}
         {eventBanner && (
           <div
             key={eventBanner.key}
@@ -2052,29 +2052,13 @@ export default function Pitch3DCanvas({
             role="status"
             aria-live="assertive"
           >
-            <span className="banner-tag mono">{eventBanner.tag}</span>
+            <span className="banner-tag">{eventBanner.tag}</span>
             <div className="banner-copy">
               <span className="banner-title">{eventBanner.title}</span>
               <span className="banner-sub">{eventBanner.subtitle}</span>
             </div>
           </div>
         )}
-
-        <div className="pitch-hud-bottom">
-          {activeBall ? (
-            <>
-              <span className="mono" style={{ color: "var(--marigold)", fontWeight: 700 }}>
-                Ov {overLabel}
-              </span>
-              <span>•</span>
-              <span>
-                {activeBall.bowler} → <strong>{activeBall.batter}</strong>
-              </span>
-            </>
-          ) : (
-            <span>Awaiting First Delivery</span>
-          )}
-        </div>
 
         {liteMode || webglError || !webglAvailable ? (
           <Pitch2DLiteView
@@ -2128,8 +2112,45 @@ export default function Pitch3DCanvas({
         )}
       </div>
 
-      {/* Broadcast-Grade Dark-Glass PlayStation Replay & Camera Deck */}
-      <div className="ps-replay-deck" aria-label="PlayStation Replay and Camera Deck">
+      {/* Dedicated Non-Overlapping Control & Readout Strip Below the Canvas */}
+      <div className="ps-replay-deck" aria-label="Replay, camera, and speed readout controls">
+        {/* Matchup & Speed/Delivery Readout Row */}
+        <div className="ps-readout-bar">
+          <div className="matchup-readout">
+            {activeBall ? (
+              <>
+                <span className="matchup-over">Ov {overLabel}</span>
+                <span className="matchup-sep">•</span>
+                <span>
+                  {activeBall.bowler} to <strong>{activeBall.batter}</strong>
+                </span>
+              </>
+            ) : (
+              <span>Awaiting First Delivery</span>
+            )}
+          </div>
+
+          <div className="speed-gun-box" aria-live="polite">
+            <span className="speed-gun-label">Speed Gun</span>
+            <span className="speed-gun-val">
+              {telemetry ? (
+                <>
+                  <RollingNumber value={telemetry.speed_kmh.toFixed(1)} /> km/h
+                  <span className="speed-gun-sep">•</span>
+                  <span className="speed-gun-type">{telemetry.delivery_type}</span>
+                </>
+              ) : (
+                <>
+                  -- km/h
+                  <span className="speed-gun-sep">•</span>
+                  <span className="speed-gun-type">Ready</span>
+                </>
+              )}
+            </span>
+          </div>
+        </div>
+
+        {/* Camera Presets Row */}
         <div className="ps-deck-row">
           <div className="ps-camera-group" role="group" aria-label="3D camera presets">
             {PRESET_NAMES.map((preset) => (
@@ -2146,26 +2167,12 @@ export default function Pitch3DCanvas({
             ))}
           </div>
 
-          <div className="speed-gun-box" aria-live="polite">
-            <span className="speed-gun-label">SPEED GUN</span>
-            <span className="speed-gun-val mono">
-              {telemetry ? (
-                <>
-                  <RollingNumber value={telemetry.speed_kmh.toFixed(1)} /> km/h
-                  <span className="speed-gun-sep">•</span>
-                  <span className="speed-gun-type">{telemetry.delivery_type}</span>
-                </>
-              ) : (
-                <>
-                  -- km/h
-                  <span className="speed-gun-sep">•</span>
-                  <span className="speed-gun-type">Awaiting First Delivery</span>
-                </>
-              )}
-            </span>
-          </div>
+          <span className="seq-scrubber-meta">
+            Delivery {currentScrubSeq} of {maxSeq}
+          </span>
         </div>
 
+        {/* Playback Transport & Sequence Scrubber Row */}
         <div className="ps-deck-row ps-transport-row">
           <div className="ps-transport-btns">
             <button
@@ -2176,7 +2183,7 @@ export default function Pitch3DCanvas({
               aria-label="Rewind to previous delivery"
               title="Rewind one ball"
             >
-              ⏮ Rewind
+              Rewind
             </button>
             <button
               type="button"
@@ -2187,7 +2194,7 @@ export default function Pitch3DCanvas({
                 isPlaying ? "Pause delivery animation" : "Play delivery animation"
               }
             >
-              {isPlaying ? "⏸ Pause" : "▶ Play"}
+              {isPlaying ? "Pause" : "Play"}
             </button>
 
             <div className="ps-speed-toggle" role="group" aria-label="Replay speed">
@@ -2206,8 +2213,8 @@ export default function Pitch3DCanvas({
           </div>
 
           <div className="seq-scrubber-wrap">
-            <label htmlFor="seq-scrubber-slider" className="seq-scrubber-meta mono">
-              seq #{currentScrubSeq} / #{maxSeq}
+            <label htmlFor="seq-scrubber-slider" className="skip-link">
+              Scrub delivery sequence timeline
             </label>
             <input
               id="seq-scrubber-slider"
@@ -2235,7 +2242,7 @@ export default function Pitch3DCanvas({
               onClick={onJumpToLive}
             >
               <span className="pulse-dot" />
-              JUMP TO LIVE
+              Jump to Live
               {unreadLiveCount > 0 ? ` (+${unreadLiveCount})` : ""}
             </button>
           )}

@@ -72,6 +72,7 @@ export default function LiveMatchCentrePage() {
   const [errorBanner, setErrorBanner] = useState("");
   const [connectionState, setConnectionState] = useState("connecting");
   const [cachedAt, setCachedAt] = useState(null);
+  const [wsEpoch, setWsEpoch] = useState(0);
   const [activeTab, setActiveTab] = useState("commentary"); // "commentary" | "predict" | "chat" | "ask"
 
   // PlayStation 3D Replay & Camera Deck State
@@ -177,6 +178,8 @@ export default function LiveMatchCentrePage() {
   // Step 1: Hydrate cached snapshot (for instant/offline PWA render) and fetch initial REST data.
   useEffect(() => {
     let cancelled = false;
+    let hadCachedSnapshot = false;
+    let cachedMaxSeq = -1;
     lastSeqRef.current = -1;
     hydratedSeqCutoffRef.current = 0;
 
@@ -185,13 +188,18 @@ export default function LiveMatchCentrePage() {
         const raw = window.localStorage.getItem(snapshotKey(matchId));
         if (raw) {
           const cached = JSON.parse(raw);
-          if (cached?.match) setMatch(cached.match);
+          if (cached?.match) {
+            setMatch(cached.match);
+            hadCachedSnapshot = true;
+          }
           if (Array.isArray(cached?.balls) && cached.balls.length > 0) {
             const sorted = mergeBallsDeduped([], cached.balls);
             setBalls(sorted);
-            const maxCached = sorted[sorted.length - 1].seq;
+            const maxCached = Number(sorted[sorted.length - 1].seq);
+            cachedMaxSeq = maxCached;
             lastSeqRef.current = maxCached;
             hydratedSeqCutoffRef.current = maxCached;
+            hadCachedSnapshot = true;
           }
           if (Array.isArray(cached?.leaderboard)) {
             setLeaderboard(cached.leaderboard);
@@ -230,20 +238,29 @@ export default function LiveMatchCentrePage() {
             ? Number(initialBalls[initialBalls.length - 1].seq)
             : -1;
 
-        lastSeqRef.current = Math.max(lastSeqRef.current, maxSeq);
-        hydratedSeqCutoffRef.current = Math.max(
-          hydratedSeqCutoffRef.current,
-          maxSeq > 0 ? maxSeq : 0
-        );
+        // If backend DB was reset to a lower seq than localStorage cache, replace stale cache cleanly.
+        if (cachedMaxSeq > 0 && maxSeq < cachedMaxSeq) {
+          lastSeqRef.current = maxSeq;
+          hydratedSeqCutoffRef.current = maxSeq > 0 ? maxSeq : 0;
+          setBalls(initialBalls);
+          setWsEpoch((n) => n + 1);
+        } else {
+          lastSeqRef.current = Math.max(lastSeqRef.current, maxSeq);
+          hydratedSeqCutoffRef.current = Math.max(
+            hydratedSeqCutoffRef.current,
+            maxSeq > 0 ? maxSeq : 0
+          );
+          setBalls((prev) => mergeBallsDeduped(prev, initialBalls));
+        }
 
         setMatch(foundMatch);
-        setBalls((prev) => mergeBallsDeduped(prev, initialBalls));
         setLeaderboard(lbRes?.leaderboard || []);
         setChatMessages(chatRes?.messages || []);
       } catch (err) {
         if (cancelled) return;
         setConnectionState("offline");
-        if (typeof navigator === "undefined" || navigator.onLine) {
+        // When offline cache is available, ScoreboardHeader already shows the compact OFFLINE pill.
+        if (!hadCachedSnapshot && (typeof navigator === "undefined" || navigator.onLine)) {
           setErrorBanner(
             err?.message || "Live server unreachable — displaying offline cached scorecard."
           );
@@ -448,7 +465,7 @@ export default function LiveMatchCentrePage() {
         }
       }
     };
-  }, [matchId, triggerWicketNotification]);
+  }, [matchId, wsEpoch, triggerWicketNotification]);
 
   // Always compute live scoreboard for OverPredictor locking and JUMP TO LIVE target.
   const liveDerived = useMemo(
@@ -620,13 +637,32 @@ export default function LiveMatchCentrePage() {
         </div>
 
         <aside className="broadcast-sidebar-col" aria-label="Match Dugout Panels">
-          <div className="dugout-tabs" role="tablist" aria-label="Dugout panel tabs">
+          <div
+            className="dugout-tabs"
+            role="tablist"
+            aria-label="Dugout panel tabs"
+            onKeyDown={(e) => {
+              const idx = DUGOUT_TABS.findIndex((t) => t.id === activeTab);
+              if (e.key === "ArrowRight") {
+                e.preventDefault();
+                setActiveTab(DUGOUT_TABS[(idx + 1) % DUGOUT_TABS.length].id);
+              } else if (e.key === "ArrowLeft") {
+                e.preventDefault();
+                setActiveTab(
+                  DUGOUT_TABS[(idx - 1 + DUGOUT_TABS.length) % DUGOUT_TABS.length].id
+                );
+              }
+            }}
+          >
             {DUGOUT_TABS.map((tab) => (
               <button
                 key={tab.id}
+                id={`tab-${tab.id}`}
                 type="button"
                 role="tab"
                 aria-selected={activeTab === tab.id}
+                aria-controls={`tabpanel-${tab.id}`}
+                tabIndex={activeTab === tab.id ? 0 : -1}
                 className={`dugout-tab ${activeTab === tab.id ? "active" : ""}`}
                 onClick={() => setActiveTab(tab.id)}
               >
@@ -635,38 +671,44 @@ export default function LiveMatchCentrePage() {
             ))}
           </div>
 
-          {activeTab === "commentary" && (
-            <BallFeed
-              balls={balls}
-              loading={loadingInitial && balls.length === 0}
-              activeSeq={activeSeq}
-              onSelectBall={handleSelectSeq}
-            />
-          )}
-
-          {activeTab === "predict" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-              <OverPredictor
-                matchId={matchId}
-                maxOvers={match?.max_overs || 20}
-                currentInnings={liveDerived.scoreboard.innings}
-                lastStartedOver={liveDerived.lastStartedOver}
-                onPredictionSubmitted={refreshLeaderboard}
+          <div
+            id={`tabpanel-${activeTab}`}
+            role="tabpanel"
+            aria-labelledby={`tab-${activeTab}`}
+          >
+            {activeTab === "commentary" && (
+              <BallFeed
+                balls={balls}
+                loading={loadingInitial && balls.length === 0}
+                activeSeq={activeSeq}
+                onSelectBall={handleSelectSeq}
               />
-              <LeaderboardPanel leaderboard={leaderboard} loading={loadingInitial} />
-            </div>
-          )}
+            )}
 
-          {activeTab === "chat" && (
-            <FanChatPanel
-              matchId={matchId}
-              messages={chatMessages}
-              loading={loadingInitial}
-              onMessagePosted={handleChatPosted}
-            />
-          )}
+            {activeTab === "predict" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+                <OverPredictor
+                  matchId={matchId}
+                  maxOvers={match?.max_overs || 20}
+                  currentInnings={liveDerived.scoreboard.innings}
+                  lastStartedOver={liveDerived.lastStartedOver}
+                  onPredictionSubmitted={refreshLeaderboard}
+                />
+                <LeaderboardPanel leaderboard={leaderboard} loading={loadingInitial} />
+              </div>
+            )}
 
-          {activeTab === "ask" && <AskAnalystPanel matchId={matchId} />}
+            {activeTab === "chat" && (
+              <FanChatPanel
+                matchId={matchId}
+                messages={chatMessages}
+                loading={loadingInitial}
+                onMessagePosted={handleChatPosted}
+              />
+            )}
+
+            {activeTab === "ask" && <AskAnalystPanel matchId={matchId} />}
+          </div>
         </aside>
       </div>
     </div>

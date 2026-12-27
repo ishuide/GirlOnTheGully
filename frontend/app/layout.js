@@ -1,13 +1,28 @@
 import "./globals.css";
+import { Syne, Work_Sans } from "next/font/google";
 import { AuthProvider } from "../components/AuthContext";
 import Navbar from "../components/Navbar";
 import AuthModal from "../components/AuthModal";
 import PwaRegistrar from "../components/PwaRegistrar";
 
+const syne = Syne({
+  subsets: ["latin"],
+  weight: ["600", "700", "800"],
+  variable: "--font-syne",
+  display: "swap",
+});
+
+const workSans = Work_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-work-sans",
+  display: "swap",
+});
+
 export const metadata = {
-  title: "Krikbuzz Live — Gully to Stadium",
+  title: "Krikbuzz Live — Daylight Pavilion & Gully Cricket",
   description:
-    "Night-Match Floodlight live cricket centre with sub-second ball stream, over predictions, moderated fan chat, and grounded AI stats.",
+    "Sunlit live T20 and Indian gully cricket match centre with sub-second ball stream, 3D mohalla pitch replay, over predictions, moderated fan chat, and grounded AI stats.",
   manifest: "/manifest.json",
   icons: {
     icon: "/icon.svg",
@@ -16,14 +31,14 @@ export const metadata = {
 };
 
 export const viewport = {
-  themeColor: "#141210",
+  themeColor: "#FAF7F0",
   width: "device-width",
   initialScale: 1,
 };
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
+    <html lang="en" className={`${syne.variable} ${workSans.variable}`}>
       <body>
         <a href="#main-content" className="skip-link">
           Skip to live match content
