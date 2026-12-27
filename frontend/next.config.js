@@ -6,6 +6,10 @@ const nextConfig = {
     root: __dirname,
   },
   async rewrites() {
+    // On Vercel, vercel.json Services routing owns /api/*.
+    if (process.env.VERCEL) {
+      return [];
+    }
     const backendOrigin = (
       process.env.BACKEND_URL || "http://127.0.0.1:8000"
     ).replace(/\/+$/, "");
