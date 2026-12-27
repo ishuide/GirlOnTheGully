@@ -1,0 +1,19 @@
+{
+  "name": "Krikbuzz Live — Daylight Pavilion & Gully Cricket",
+  "short_name": "Krikbuzz Live",
+  "description": "Sunlit Indian gully cricket live match centre with 3D mohalla lane, real-time ball stream, over predictions, fan chat, and grounded AI stats.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FAF7F0",
+  "theme_color": "#FAF7F0",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
